@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ServiceFlow manual — install, connect, troubleshoot</title>
+  <meta name="description" content="Step-by-step manual for ServiceFlow: install the collector, connect Spring Boot services, configure masking, set up Grafana, and fix common problems.">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="nav">
+    <div class="wrap">
+      <a class="brand" href="./"><img src="favicon.svg" alt="">ServiceFlow</a>
+      <a class="l" href="docs.html">Docs</a>
+      <span class="sp"></span>
+      <a class="l hide-s" href="https://github.com/Blood2Code/serviceflow">GitHub</a>
+      <a class="btn" href="#quickstart">Quickstart</a>
+    </div>
+  </header>
+
+  <div class="wrap docs">
+    <nav class="toc" aria-label="Contents">
+      <b>Start here</b>
+      <a href="#overview">What you will set up</a>
+      <a href="#quickstart">Quickstart (10 min)</a>
+      <b>Install</b>
+      <a href="#collector">The collector</a>
+      <a href="#https">HTTPS and reverse proxy</a>
+      <a href="#connect">Connect a service</a>
+      <b>Configure</b>
+      <a href="#config">All settings</a>
+      <a href="#privacy">What is recorded and masked</a>
+      <a href="#grafana">Grafana and Prometheus</a>
+      <b>Operate</b>
+      <a href="#maintenance">Update, backup, clean up</a>
+      <a href="#troubleshooting">Troubleshooting</a>
+      <a href="#limits">Limits</a>
+    </nav>
+
+    <article class="doc">
+      <h1>ServiceFlow manual</h1>
+      <p class="lead2">Everything needed to install ServiceFlow, connect your services, and fix the problems people usually run into. Every command here is copy-and-paste.</p>
+
+      <h2 id="overview">What you will set up</h2>
+      <p>ServiceFlow has two parts:</p>
+      <ul>
+        <li><b>The starter</b> is a small library you add to each Spring Boot service. It records the HTTP requests the service receives and sends, masks secrets, and sends the events to the collector in the background.</li>
+        <li><b>The collector</b> is one server (with a PostgreSQL database) that receives events and shows them in a web page: the live service map, request details and traces.</li>
+      </ul>
+      <p><b>You need:</b></p>
+      <ul>
+        <li>A machine with <b>Docker</b> and <b>Docker Compose v2</b> (the <code>docker compose</code> command) for the collector. 1 GB of free memory is enough to start.</li>
+        <li>Services built with <b>Java 17+</b> and <b>Spring Boot 3.x</b> using Spring MVC (the usual <code>spring-boot-starter-web</code>).</li>
+      </ul>
+      <div class="note">To see <b>arrows</b> between services, at least two services must run the starter. One service alone shows up as a single node with its requests.</div>
+
+      <h2 id="quickstart">Quickstart (10 minutes)</h2>
+
+      <h3>Step 1. Start the collector</h3>
+      <p>On the machine that will run the collector:</p>
+<pre><code>git clone https://github.com/Blood2Code/serviceflow.git
+cd serviceflow/deploy
+printf 'DB_PASSWORD=%s\nINGEST_KEY=%s\nREAD_KEY=%s\n' $(openssl rand -hex 24) $(openssl rand -hex 24) $(openssl rand -hex 24) &gt; .env
+docker compose up -d --build</code></pre>
+      <p>The first build downloads dependencies and takes a few minutes. The <code>printf</code> line creates a <code>.env</code> file with three random secrets. Look at them, you will need two:</p>
+<pre><code>cat .env</code></pre>
+      <ul>
+        <li><code>INGEST_KEY</code> goes into your <b>services</b> (step 3).</li>
+        <li><code>READ_KEY</code> is what <b>you</b> type into the web page.</li>
+      </ul>
+      <p>Check it is running, then open <a href="http://localhost:8080">http://localhost:8080</a> and enter the <code>READ_KEY</code>:</p>
+<pre><code>docker compose ps</code></pre>
+      <div class="note warn">If the build stops with a <code>PKIX path building failed</code> certificate error (common behind a company proxy), use the pre-built variant described in <a href="#t-docker-cert">Troubleshooting</a>.</div>
+
+      <h3>Step 2. Add the starter to a service</h3>
+      <p>Gradle:</p>
+<pre><code>repositories {
+    mavenCentral()
+    maven { url 'https://jitpack.io' }
+}
+
+dependencies {
+    implementation 'com.github.Blood2Code.serviceflow:serviceflow-spring-boot-starter:v0.1.0'
+}</code></pre>
+      <p>Maven:</p>
+<pre><code>&lt;repositories&gt;
+  &lt;repository&gt;
+    &lt;id&gt;jitpack.io&lt;/id&gt;
+    &lt;url&gt;https://jitpack.io&lt;/url&gt;
+  &lt;/repository&gt;
+&lt;/repositories&gt;
+
+&lt;dependency&gt;
+  &lt;groupId&gt;com.github.Blood2Code.serviceflow&lt;/groupId&gt;
+  &lt;artifactId&gt;serviceflow-spring-boot-starter&lt;/artifactId&gt;
+  &lt;version&gt;v0.1.0&lt;/version&gt;
+&lt;/dependency&gt;</code></pre>
+      <p><b>Alternative: build the starter yourself</b> (useful offline or on a restricted network):</p>
+<pre><code>git clone https://github.com/Blood2Code/serviceflow.git
+cd serviceflow
+./gradlew :starter:publishToMavenLocal</code></pre>
+      <p>Then in your service add <code>mavenLocal()</code> to <code>repositories</code> and use <code>implementation 'uz.devid.serviceflow:serviceflow-spring-boot-starter:0.1.0-SNAPSHOT'</code>.</p>
+
+      <h3>Step 3. Point the service at the collector</h3>
+      <p>In <code>application.properties</code>:</p>
+<pre><code>spring.application.name=orders
+serviceflow.collector-url=http://COLLECTOR_HOST:8080/api/ingest
+serviceflow.api-key=PASTE_INGEST_KEY_HERE</code></pre>
+      <ul>
+        <li><code>spring.application.name</code> is the name shown on the map. Give every service its own.</li>
+        <li><code>COLLECTOR_HOST</code> is the address of the machine running the collector, as seen <b>from the service</b>. If the service runs in Docker, <code>localhost</code> is the container itself, not your computer; use the machine’s address or <code>host.docker.internal</code>.</li>
+        <li>The URL must end with <code>/api/ingest</code>.</li>
+      </ul>
+      <p>Start the service. In its log you should see one line:</p>
+<pre><code>serviceflow: recording as 'orders' and sending to http://COLLECTOR_HOST:8080/api/ingest</code></pre>
+
+      <h3>Step 4. Look at the map</h3>
+      <p>Send some traffic through your services (open your app, call an endpoint). Refresh the collector page: your services appear as nodes within a couple of seconds, and new requests show up live. Click a service to see what it received and sent; click a request to see headers and bodies; press <b>Open trace</b> to follow one request across all services.</p>
+      <p>Did something not appear? Go to <a href="#troubleshooting">Troubleshooting</a>.</p>
+
+      <h2 id="collector">The collector</h2>
+      <p>The quickstart already installed it. This section covers what runs and what to know in production.</p>
+      <table>
+        <tr><th>Setting (in <code>deploy/.env</code>)</th><th>Meaning</th></tr>
+        <tr><td><code>DB_PASSWORD</code></td><td>Password of the bundled PostgreSQL. Required.</td></tr>
+        <tr><td><code>INGEST_KEY</code></td><td>Key services send with their events. Required. Put it in each service as <code>serviceflow.api-key</code>.</td></tr>
+        <tr><td><code>READ_KEY</code></td><td>Key to read data: the web page, the API, the live feed, Prometheus. Required. Keep it different from <code>INGEST_KEY</code>.</td></tr>
+        <tr><td><code>BIND</code></td><td>Address to listen on. Default <code>127.0.0.1</code> (this machine only). Set <code>0.0.0.0</code> to open it on the network; prefer a reverse proxy.</td></tr>
+        <tr><td><code>PORT</code></td><td>Port on the host. Default <code>8080</code>.</td></tr>
+      </table>
+      <p>The collector refuses to start without the three required values. There is no default key.</p>
+      <p><b>Using your own PostgreSQL</b> instead of the bundled one: in <code>deploy/docker-compose.yml</code> remove the <code>postgres</code> service and its <code>depends_on</code>, and add <code>DB_URL</code> (for example <code>jdbc:postgresql://db.example.com:5432/serviceflow</code>), <code>DB_USER</code> and <code>DB_PASSWORD</code> under the collector’s <code>environment</code>. The tables are created automatically.</p>
+
+      <h2 id="https">HTTPS and reverse proxy</h2>
+      <p>The collector speaks plain HTTP and, by default, listens only on the machine itself. To reach it from other machines, put a reverse proxy with HTTPS in front. Then use the public address in your services: <code>serviceflow.collector-url=https://serviceflow.example.com/api/ingest</code>.</p>
+      <p><b>Caddy</b> (gets the certificate automatically; WebSocket needs nothing extra):</p>
+<pre><code>serviceflow.example.com {
+    reverse_proxy 127.0.0.1:8080
+}</code></pre>
+      <p><b>nginx</b> (the second block is what keeps the live feed working):</p>
+<pre><code>server {
+    server_name serviceflow.example.com;
+    listen 443 ssl;
+    # ssl_certificate / ssl_certificate_key ...
+
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_set_header Host $host;
+    }
+    location /ws/ {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_read_timeout 3600s;
+    }
+}</code></pre>
+
+      <h2 id="connect">Connect a service</h2>
+      <p>Besides the dependency and the properties from the quickstart, one thing decides whether <b>outgoing</b> calls are seen:</p>
+      <div class="note warn"><b>Build your HTTP client from Spring’s builder.</b> ServiceFlow attaches itself to clients created by <code>RestTemplateBuilder</code> and <code>RestClient.Builder</code>. A client created with <code>new RestTemplate()</code> or <code>RestClient.create()</code> is invisible to it.</div>
+<pre><code>// seen by ServiceFlow
+@Bean
+RestTemplate restTemplate(RestTemplateBuilder builder) {
+    return builder.build();
+}
+
+// seen by ServiceFlow (inject the builder)
+RestClient client = restClientBuilder.baseUrl("http://inventory:8082").build();
+
+// NOT seen
+RestTemplate bad = new RestTemplate();</code></pre>
+      <p>Incoming requests need nothing: they are recorded automatically for every controller.</p>
+      <p><b>How two services become one arrow:</b> when service A calls service B, the starter adds standard <code>traceparent</code> and <code>X-Serviceflow-Service</code> headers to the call. B reads them and reports who called it. Both must run the starter. If B does not, the call is still recorded by A and B shows up as a dashed node named after its host.</p>
+      <p><b>Several instances</b> of the same service (same <code>spring.application.name</code>) are shown as one node.</p>
+
+      <h2 id="config">All settings</h2>
+      <h3>In each service (the starter)</h3>
+      <table>
+        <tr><th>Property</th><th>Default</th><th>Meaning</th></tr>
+        <tr><td><code>serviceflow.collector-url</code></td><td><i>empty (off)</i></td><td>Full URL ending in <code>/api/ingest</code>. The starter does nothing until this is set.</td></tr>
+        <tr><td><code>serviceflow.api-key</code></td><td><i>empty</i></td><td>The collector’s <code>INGEST_KEY</code>.</td></tr>
+        <tr><td><code>serviceflow.service-name</code></td><td><code>spring.application.name</code></td><td>Name shown on the map.</td></tr>
+        <tr><td><code>serviceflow.enabled</code></td><td><code>true</code></td><td>Set <code>false</code> to switch recording off without removing the URL.</td></tr>
+        <tr><td><code>serviceflow.sample-rate</code></td><td><code>1.0</code></td><td>Share of exchanges recorded, 0.0 to 1.0. Use <code>0.1</code> to record one in ten on a very busy service. Traces still link up for the ones recorded.</td></tr>
+        <tr><td><code>serviceflow.capture-bodies</code></td><td><code>true</code></td><td>Record request and response bodies. Headers, status and timing are always recorded.</td></tr>
+        <tr><td><code>serviceflow.max-body-bytes</code></td><td><code>8192</code></td><td>A body longer than this is cut after masking.</td></tr>
+        <tr><td><code>serviceflow.capture-error-messages</code></td><td><code>false</code></td><td>Include exception messages. Off because messages often contain values (SQL parameters, URLs with tokens). The exception class is always recorded.</td></tr>
+        <tr><td><code>serviceflow.exclude-paths</code></td><td><code>/actuator/**</code>, <code>/error</code>, <code>/favicon.ico</code>, <code>/static/**</code></td><td>Ant-style paths that are never recorded, incoming or outgoing. Setting this replaces the default list.</td></tr>
+        <tr><td><code>serviceflow.masked-fields</code></td><td>see <a href="#privacy">below</a></td><td>Names whose values are replaced with <code>***</code>. Setting this replaces the default list, so include the defaults you still want.</td></tr>
+        <tr><td><code>serviceflow.masked-headers</code></td><td>see <a href="#privacy">below</a></td><td>Headers whose values are replaced. Also replaces the default.</td></tr>
+        <tr><td><code>serviceflow.queue-capacity</code></td><td><code>10000</code></td><td>Events waiting to be sent. When full, new events are dropped.</td></tr>
+        <tr><td><code>serviceflow.batch-size</code></td><td><code>100</code></td><td>Events per delivery.</td></tr>
+        <tr><td><code>serviceflow.flush-interval</code></td><td><code>1s</code></td><td>How often queued events are sent.</td></tr>
+        <tr><td><code>serviceflow.send-timeout</code></td><td><code>2s</code></td><td>How long one delivery may take before it is given up.</td></tr>
+      </table>
+      <p>The same settings work as environment variables, for example <code>SERVICEFLOW_COLLECTOR_URL</code> and <code>SERVICEFLOW_API_KEY</code>, which is handy in Docker and Kubernetes.</p>
+
+      <h2 id="privacy">What is recorded and masked</h2>
+      <h3>Recorded</h3>
+      <p>For every request a service receives and every call it makes: time, duration, method, path, query string, status, headers, request and response bodies, and the exception class if it failed.</p>
+      <h3>Not recorded</h3>
+      <ul>
+        <li>Bodies that are not JSON or form data (XML, plain text, HTML, binary, event streams): the request itself is recorded, the body shows <code>[body omitted: ...]</code>. Secrets cannot be found in them reliably, so none of it is kept.</li>
+        <li>JSON <b>request</b> bodies larger than four times <code>max-body-bytes</code> (32 KB by default), and malformed JSON: they cannot be parsed, so none of it is kept. Larger JSON <b>responses</b> and smaller requests are masked first and then cut to <code>max-body-bytes</code>, with a <code>…[truncated]</code> note.</li>
+        <li>Responses larger than 1 MB. They are passed to your code untouched and recorded as omitted.</li>
+        <li>Anything under the paths in <code>serviceflow.exclude-paths</code>.</li>
+      </ul>
+      <h3>Masked before leaving your service</h3>
+      <p>Masking happens inside your service, before anything is sent. The value is replaced with <code>***</code> in JSON fields (at any depth), form fields, query parameters, headers, and in the query and fragment of <code>Location</code> and <code>Referer</code>.</p>
+      <p>Default masked field names: <code>password, passwd, secret, token, authorization, apikey, api_key, cardnumber, card_number, pan, cvv, cvc, pin, otp, signature, api-key, session, credential, pincode, otpcode, smsotp, cardpan, cardno, iban</code>.</p>
+      <p>Default masked headers: <code>authorization, proxy-authorization, cookie, set-cookie, x-api-key, x-serviceflow-key, x-serviceflow-read-key, x-auth-token, x-amz-security-token</code>. Any header whose name matches a masked field (for example <code>x-user-token</code>) is masked too.</p>
+      <p><b>How names are matched.</b> Case does not matter. An entry longer than 4 letters (<code>password</code>, <code>token</code>) matches anywhere in the name: <code>accessToken</code>, <code>user_password</code>. A short entry (<code>pan</code>, <code>pin</code>, <code>otp</code>, <code>cvv</code>) matches only as a whole word: <code>cardPAN</code>, <code>pin_code</code> and <code>cvv2</code> are masked, but <code>company</code> and <code>mapping</code> are left alone.</p>
+      <p><b>Add your own fields</b> by listing the defaults you still want plus your own:</p>
+<pre><code>serviceflow.masked-fields=password,secret,token,authorization,pan,cvv,otp,passport,tin,birthdate</code></pre>
+      <div class="note warn">Masking is a safety net, not a guarantee. Review what your services send, add your own field names, and treat the collector’s database as sensitive anyway. To record no bodies at all, set <code>serviceflow.capture-bodies=false</code>.</div>
+
+      <h2 id="grafana">Grafana and Prometheus</h2>
+      <p>The collector exposes Prometheus metrics at <code>/metrics</code> (protected by the read key). A ready-made stack and dashboard are in <code>monitoring/</code>.</p>
+      <h3>Quick start</h3>
+<pre><code>cd serviceflow
+printf '%s' "$(grep READ_KEY deploy/.env | cut -d= -f2)" &gt; monitoring/prometheus/read-key
+GRAFANA_ADMIN_PASSWORD=choose-a-password docker compose -f monitoring/docker-compose.yml up -d</code></pre>
+      <p>Open <a href="http://localhost:3000">http://localhost:3000</a>, user <code>admin</code>. The <b>ServiceFlow — Overview</b> dashboard is the home page. Without <code>GRAFANA_ADMIN_PASSWORD</code> the password defaults to <code>12345</code>; always set your own anywhere but a laptop.</p>
+      <p>The stack looks for the collector at <code>host.docker.internal:8080</code> (the machine running Docker). If the collector uses another port or machine, edit <code>monitoring/prometheus/prometheus.yml</code>.</p>
+      <h3>Using your own Prometheus</h3>
+<pre><code>scrape_configs:
+  - job_name: serviceflow
+    metrics_path: /metrics
+    authorization:
+      type: Bearer
+      credentials: YOUR_READ_KEY
+    static_configs:
+      - targets: ['serviceflow.example.com:443']
+    scheme: https</code></pre>
+      <p>Import <code>monitoring/grafana/dashboards/serviceflow-overview.json</code> into Grafana.</p>
+      <h3>Metrics</h3>
+      <table>
+        <tr><th>Metric</th><th>Shows</th></tr>
+        <tr><td><code>serviceflow_server_requests_seconds</code></td><td>What each service served, by method and status class (2xx, 4xx, 5xx, error). Request count and latency histogram.</td></tr>
+        <tr><td><code>serviceflow_edge_requests_seconds</code></td><td>Calls from one service to another (<code>source</code> → <code>target</code>).</td></tr>
+        <tr><td><code>serviceflow_client_requests_seconds</code></td><td>What each service called, by destination host, including hosts without the starter.</td></tr>
+        <tr><td><code>serviceflow_ingested_events_total</code></td><td>Events the collector accepted.</td></tr>
+      </table>
+      <p>URL paths are deliberately not labels (<code>/orders/42</code> and <code>/orders/43</code> would each become a new series). Use the web page for per-path detail.</p>
+
+      <h2 id="maintenance">Update, backup, clean up</h2>
+      <h3>Update the collector</h3>
+<pre><code>cd serviceflow
+git pull
+cd deploy
+docker compose up -d --build</code></pre>
+      <p>Database tables are updated automatically. Your <code>.env</code> and data are kept.</p>
+      <h3>Back up and restore</h3>
+<pre><code>cd serviceflow/deploy
+docker compose exec -T postgres pg_dump -U serviceflow serviceflow &gt; backup.sql
+
+# restore into an empty database:
+docker compose exec -T postgres psql -U serviceflow serviceflow &lt; backup.sql</code></pre>
+      <h3>Delete old events</h3>
+      <p>Events are kept until you delete them, and traffic with bodies adds up. Remove everything older than 7 days:</p>
+<pre><code>cd serviceflow/deploy
+docker compose exec -T postgres psql -U serviceflow -d serviceflow -c \
+  "delete from flow_events where started_at_ms &lt; (extract(epoch from now() - interval '7 days') * 1000)"</code></pre>
+      <p>To run it every night at 03:00, add to <code>crontab -e</code> (adjust the path):</p>
+<pre><code>0 3 * * * cd /opt/serviceflow/deploy &amp;&amp; docker compose exec -T postgres psql -U serviceflow -d serviceflow -c "delete from flow_events where started_at_ms &lt; (extract(epoch from now() - interval '7 days') * 1000)"</code></pre>
+      <h3>Switch it off or remove it</h3>
+      <ul>
+        <li><b>One service:</b> set <code>serviceflow.enabled=false</code> (or remove <code>serviceflow.collector-url</code>) and restart it. Removing the dependency is optional.</li>
+        <li><b>The collector:</b> <code>docker compose down</code> stops it and keeps the data. <code>docker compose down -v</code> also <b>deletes the database</b>.</li>
+      </ul>
+      <h3>Change a key</h3>
+      <p>Edit <code>deploy/.env</code>, run <code>docker compose up -d</code>, then put the new <code>INGEST_KEY</code> into each service. Until you do, services get <code>401</code> and their events are dropped. After a new <code>READ_KEY</code>, press <b>Change key</b> in the web page, and update Prometheus’ <code>read-key</code> file.</p>
+
+      <h2 id="troubleshooting">Troubleshooting</h2>
+      <p>Find your symptom. Each entry says what is happening and what to do.</p>
+
+      <div class="sol" id="t-nothing"><h3>Nothing appears on the map</h3>
+        <p class="cause"><b>Why:</b> the service is not sending, or the collector is rejecting what it sends.</p>
+        <p class="fix"><b>Do this, in order:</b></p>
+        <ol>
+          <li>Look at the service’s startup log for <code>serviceflow: recording as ...</code>. If it is missing, the starter is off: <code>serviceflow.collector-url</code> is not set (check the spelling), or <code>serviceflow.enabled=false</code>, or the dependency did not make it into the build.</li>
+          <li>Generate some traffic, then wait a few seconds. Events are sent in batches about once a second.</li>
+          <li>Look for a <code>serviceflow:</code> warning in the log (next two entries).</li>
+          <li>Reload the web page and check you used the <b>read</b> key, not the ingest key.</li>
+        </ol>
+      </div>
+
+      <div class="sol"><h3>Log says <code>collector answered 401, dropped N events</code></h3>
+        <p class="cause"><b>Why:</b> the service’s <code>serviceflow.api-key</code> does not match the collector’s <code>INGEST_KEY</code>.</p>
+        <p class="fix"><b>Do this:</b> copy <code>INGEST_KEY</code> from <code>deploy/.env</code> into the service exactly, with no spaces or quotes, and restart the service. Do not use <code>READ_KEY</code> here.</p>
+      </div>
+
+      <div class="sol"><h3>Log says <code>collector unreachable (...), dropped N events</code></h3>
+        <p class="cause"><b>Why:</b> the service cannot reach the collector.</p>
+        <p class="fix"><b>Do this:</b> from the same machine or container as the service, run <code>curl -i http://COLLECTOR_HOST:8080/</code>. If it fails: check the address and port in <code>serviceflow.collector-url</code>; remember that inside Docker <code>localhost</code> means the container itself; the collector listens on <code>127.0.0.1</code> by default, so set <code>BIND=0.0.0.0</code> or use a reverse proxy; check firewalls. The warning appears at most once every 30 seconds, and your service keeps working normally meanwhile.</p>
+      </div>
+
+      <div class="sol"><h3>Services appear, but there are no arrows between them</h3>
+        <p class="cause"><b>Why:</b> the calls between them are not being recorded or joined.</p>
+        <p class="fix"><b>Check:</b></p>
+        <ul>
+          <li>The calling service must build its client from <code>RestTemplateBuilder</code> or <code>RestClient.Builder</code>, not <code>new RestTemplate()</code> (see <a href="#connect">Connect a service</a>).</li>
+          <li>If the caller uses <code>WebClient</code>, OpenFeign or another client, those are <a href="#limits">not supported yet</a>.</li>
+          <li>The called service must also run the starter. If not, you will see a dashed node named after its host instead of a service name.</li>
+          <li>Traffic must actually flow through that call. Arrows appear after the first call.</li>
+        </ul>
+      </div>
+
+      <div class="sol"><h3>The web page says the key was not accepted, or keeps asking</h3>
+        <p class="cause"><b>Why:</b> the key typed is not the collector’s <code>READ_KEY</code>.</p>
+        <p class="fix"><b>Do this:</b> run <code>grep READ_KEY serviceflow/deploy/.env</code> and paste that value (not <code>INGEST_KEY</code>). After changing the key in <code>.env</code>, run <code>docker compose up -d</code> and press <b>Change key</b> in the page.</p>
+      </div>
+
+      <div class="sol"><h3>The page says “reconnecting”, or it only updates when I reload</h3>
+        <p class="cause"><b>Why:</b> the live feed uses a WebSocket (<code>/ws/live</code>) and something in between is blocking it, usually a reverse proxy.</p>
+        <p class="fix"><b>Do this:</b> with nginx, add the <code>/ws/</code> block from <a href="#https">HTTPS and reverse proxy</a>. With Caddy nothing is needed. Other proxies and load balancers must allow WebSocket upgrades and not close idle connections too early.</p>
+      </div>
+
+      <div class="sol"><h3>A request shows <code>[body omitted: ...]</code></h3>
+        <p class="cause"><b>Why:</b> this is on purpose. The body is XML, plain text or binary, malformed JSON, a JSON request larger than 32 KB, or larger than 1 MB. ServiceFlow cannot reliably find secrets in these, so it keeps none of it.</p>
+        <p class="fix"><b>Do this:</b> for a JSON request above 32 KB, raise <code>serviceflow.max-body-bytes</code> (the limit is four times that value). For XML and text there is no setting: only status, headers and timing are recorded.</p>
+      </div>
+
+      <div class="sol"><h3><code>docker compose up</code> says <code>required variable INGEST_KEY is missing a value</code></h3>
+        <p class="cause"><b>Why:</b> <code>deploy/.env</code> is missing or a value is empty.</p>
+        <p class="fix"><b>Do this:</b> run the <code>printf ... &gt; .env</code> line from the quickstart again inside <code>serviceflow/deploy</code> (it overwrites the file), and make sure you run <code>docker compose</code> from that same folder.</p>
+      </div>
+
+      <div class="sol"><h3>I changed <code>DB_PASSWORD</code> and now the collector cannot connect to the database</h3>
+        <p class="cause"><b>Why:</b> PostgreSQL stores the password in its data volume the first time it starts. Changing <code>.env</code> later does not change it.</p>
+        <p class="fix"><b>Do this:</b> either put the old password back, or, if you do not need the data, run <code>docker compose down -v</code> (deletes the database) and start again.</p>
+      </div>
+
+      <div class="sol" id="t-docker-cert"><h3>The Docker build fails with <code>PKIX path building failed</code> or a certificate error</h3>
+        <p class="cause"><b>Why:</b> inside the build, Java downloads Gradle and libraries over HTTPS. Company networks that re-sign HTTPS traffic make Java reject the connection.</p>
+        <p class="fix"><b>Do this:</b> build the file on your machine (it uses your machine’s certificates), then let Docker package it:</p>
+<pre><code>cd serviceflow
+./gradlew bootJar -x test
+cd deploy
+docker compose -f docker-compose.yml -f docker-compose.prebuilt.yml up -d --build</code></pre>
+        <p>This needs Java 17+ on the machine you build on.</p>
+      </div>
+
+      <div class="sol"><h3>Port 8080 is already in use</h3>
+        <p class="cause"><b>Why:</b> another program uses it.</p>
+        <p class="fix"><b>Do this:</b> add <code>PORT=8081</code> (any free port) to <code>deploy/.env</code>, run <code>docker compose up -d</code>, and use that port in <code>serviceflow.collector-url</code>.</p>
+      </div>
+
+      <div class="sol"><h3>I am worried about overhead on a busy service</h3>
+        <p class="cause"><b>Reassurance:</b> events are queued and sent by a background thread; if the collector is slow or down, events are dropped and your requests are never delayed.</p>
+        <p class="fix"><b>To reduce it further:</b> set <code>serviceflow.sample-rate=0.1</code> (record one in ten), <code>serviceflow.capture-bodies=false</code>, and add noisy paths to <code>serviceflow.exclude-paths</code> (health checks, polling endpoints).</p>
+      </div>
+
+      <div class="sol"><h3>Two services show the same name, or a name is wrong</h3>
+        <p class="cause"><b>Why:</b> the name comes from <code>spring.application.name</code>; services without one are all called <code>application</code>.</p>
+        <p class="fix"><b>Do this:</b> set <code>spring.application.name</code> (or <code>serviceflow.service-name</code>) differently in each service.</p>
+      </div>
+
+      <div class="sol"><h3>The build fails with <code>javax.servlet</code> errors, or the service uses WebFlux</h3>
+        <p class="cause"><b>Why:</b> the starter needs Spring Boot 3 with Spring MVC (<code>jakarta.servlet</code>). Spring Boot 2 and WebFlux are not supported.</p>
+        <p class="fix"><b>Do this:</b> use it on Boot 3 MVC services. Other services can still appear on the map as dashed nodes when a Boot 3 service calls them.</p>
+      </div>
+
+      <div class="sol"><h3>Grafana panels say “No data”</h3>
+        <p class="cause"><b>Why:</b> Prometheus is not scraping the collector, or no traffic yet.</p>
+        <p class="fix"><b>Do this:</b> open <a href="http://localhost:9090/targets">http://localhost:9090/targets</a>. State <code>UP</code> is good. <code>401</code> means <code>monitoring/prometheus/read-key</code> does not contain the <code>READ_KEY</code> (just the key, nothing else). <code>connection refused</code> means the address in <code>prometheus.yml</code> is wrong. Panels with latency need traffic inside the selected time range.</p>
+      </div>
+
+      <p>Still stuck? Open an issue at <a href="https://github.com/Blood2Code/serviceflow/issues">github.com/Blood2Code/serviceflow/issues</a> with the startup log line, the <code>serviceflow:</code> warning if any, and the collector log (<code>docker compose logs collector</code>). Remove your keys first.</p>
+
+      <h2 id="limits">Limits</h2>
+      <p>Honest list of what ServiceFlow does not do today:</p>
+      <ul>
+        <li><b>HTTP only.</b> No gRPC, message queues (Kafka, RabbitMQ), or raw TCP/UDP. Capturing traffic below HTTP is on the roadmap.</li>
+        <li><b>Spring Boot 3 with Spring MVC only.</b> No Spring Boot 2, no WebFlux.</li>
+        <li><b>Outgoing calls through <code>RestTemplate</code> and <code>RestClient</code> only.</b> <code>WebClient</code> and OpenFeign are not captured yet.</li>
+        <li><b>No automatic cleanup.</b> Old events stay until you delete them (see <a href="#maintenance">Delete old events</a>).</li>
+        <li><b>One shared read key.</b> There are no user accounts or roles yet. Anyone with the read key sees everything.</li>
+        <li><b>No built-in HTTPS.</b> Use a reverse proxy (see <a href="#https">above</a>).</li>
+        <li><b>Bodies:</b> only JSON and form data are recorded, and only up to the size limit.</li>
+      </ul>
+    </article>
+  </div>
+
+  <footer>
+    <div class="wrap">
+      <div>© ServiceFlow · Apache License 2.0</div>
+      <div><a href="./">Home</a><a href="#troubleshooting">Troubleshooting</a><a href="https://github.com/Blood2Code/serviceflow">GitHub</a></div>
+    </div>
+  </footer>
+  <script src="app.js"></script>
+</body>
+</html>

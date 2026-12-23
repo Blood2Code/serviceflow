@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ServiceFlow — see how your services talk to each other</title>
+  <meta name="description" content="Add one dependency and one property to your Spring Boot services. ServiceFlow draws a live map of every HTTP call between them, with requests, responses, timings and errors. Secrets are masked before they leave your app.">
+  <meta property="og:title" content="ServiceFlow — see how your services talk to each other">
+  <meta property="og:description" content="A live map of every HTTP call between your Spring Boot services. One dependency, one property, self-hosted.">
+  <meta property="og:image" content="img/service-map.png">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="nav">
+    <div class="wrap">
+      <a class="brand" href="./"><img src="favicon.svg" alt="">ServiceFlow</a>
+      <a class="l hide-s" href="#how">How it works</a>
+      <a class="l hide-s" href="#uses">What you can do</a>
+      <a class="l hide-s" href="#support">Compatibility</a>
+      <a class="l" href="docs.html">Docs</a>
+      <span class="sp"></span>
+      <a class="l hide-s" href="https://github.com/Blood2Code/serviceflow">GitHub</a>
+      <a class="btn" href="docs.html#quickstart">Get started</a>
+    </div>
+  </header>
+
+  <main>
+    <div class="wrap hero">
+      <h1>See how your services<br><span>talk to each other</span></h1>
+      <p class="lead">Add one dependency and one property to your Spring Boot services. ServiceFlow draws a live map of every HTTP call between them: who calls whom, what was sent, what came back, how long it took, and where it failed.</p>
+      <div class="cta">
+        <a class="btn" href="docs.html#quickstart">Install in 10 minutes</a>
+        <a class="btn ghost" href="docs.html">Read the manual</a>
+      </div>
+      <div class="shot"><img src="img/service-map.png" alt="ServiceFlow service map: gateway calls orders, orders calls inventory and an outside host. The orders service is selected and lists the requests it received." width="1440" height="860"></div>
+      <p class="caption">Click a service to see every request it received and sent, with headers and bodies.</p>
+    </div>
+
+    <section id="how" class="alt">
+      <div class="wrap">
+        <h2>Up and running in three steps</h2>
+        <p class="sub">No agents to install on servers, no code changes in your services, no account to create. Your data stays on your own machine.</p>
+        <div class="grid g3">
+          <div class="card step"><span class="n">1</span>
+            <h3>Run the collector</h3>
+            <p>One Docker Compose file starts the collector and its database.</p>
+            <pre><code>cd serviceflow/deploy
+cp .env.example .env
+docker compose up -d --build</code></pre>
+          </div>
+          <div class="card step"><span class="n">2</span>
+            <h3>Add the starter</h3>
+            <p>One dependency in each service you want to see.</p>
+            <pre><code>implementation
+ 'com.github.Blood2Code.serviceflow:
+  serviceflow-spring-boot-starter:v0.1.0'</code></pre>
+          </div>
+          <div class="card step"><span class="n">3</span>
+            <h3>Set one property</h3>
+            <p>Point the service at the collector and start it as usual.</p>
+            <pre><code>serviceflow.collector-url=
+  http://collector:8080/api/ingest
+serviceflow.api-key=&lt;your key&gt;</code></pre>
+          </div>
+        </div>
+        <p style="margin-top:26px"><a href="docs.html#quickstart">Full step-by-step guide →</a></p>
+      </div>
+    </section>
+
+    <section id="uses">
+      <div class="wrap">
+        <h2>Answers you usually dig for in logs</h2>
+        <p class="sub">When something is slow or broken across several services, the map and the trace view point at the cause.</p>
+        <div class="grid g2">
+          <div class="card"><div class="q">“Why is this request slow?”</div><h3>Follow it across services</h3><p>Open a request’s trace and see every hop as a bar on one timeline. The slow call stands out immediately.</p></div>
+          <div class="card"><div class="q">“Which service is failing?”</div><h3>Red edges and red dots</h3><p>Failing calls turn the arrow red. Click the service to see the exact request and response that failed.</p></div>
+          <div class="card"><div class="q">“What does A really send to B?”</div><h3>Real headers and bodies</h3><p>Inspect the actual JSON that crossed the wire, with passwords, tokens and card numbers already masked.</p></div>
+          <div class="card"><div class="q">“What are we calling outside?”</div><h3>Unknown dependencies, visible</h3><p>Hosts that do not run ServiceFlow appear as dashed nodes, so forgotten third-party calls do not stay hidden.</p></div>
+        </div>
+        <div class="shot" style="margin-top:40px"><img src="img/trace.png" alt="Trace view: a failing request shown as nested bars from gateway to orders to inventory" width="1440" height="860" loading="lazy"></div>
+        <p class="caption">A request that failed in <code>inventory</code>, followed from the gateway down, all in red.</p>
+      </div>
+    </section>
+
+    <section class="alt">
+      <div class="wrap">
+        <h2>Built so it can be trusted in production</h2>
+        <p class="sub">A tool that watches your traffic must not become a risk. These are design rules, not options.</p>
+        <div class="grid g3">
+          <div class="card"><h3>Secrets never leave your app</h3><p>Passwords, tokens, card numbers and auth headers are masked inside your service, before anything is sent. A body that cannot be masked safely is dropped, not guessed at.</p></div>
+          <div class="card"><h3>Never slows your service</h3><p>Events go into a bounded queue and are sent in the background. If the collector is slow or down, events are dropped. Your requests are never made to wait.</p></div>
+          <div class="card"><h3>Off until you switch it on</h3><p>Adding the dependency changes nothing. Nothing is recorded until <code>serviceflow.collector-url</code> is set, and one property turns it off again.</p></div>
+          <div class="card"><h3>Self-hosted</h3><p>The collector and its PostgreSQL database run on your own server. No third-party service sees your traffic.</p></div>
+          <div class="card"><h3>Protected by keys</h3><p>Sending data and reading data use two different keys. The map, the API and the live feed need the read key.</p></div>
+          <div class="card"><h3>Works with Grafana</h3><p>The collector exposes Prometheus metrics, and a ready-made Grafana dashboard shows request rate, errors and latency per service and per link.</p></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="support">
+      <div class="wrap">
+        <h2>Compatibility</h2>
+        <p class="sub">ServiceFlow today does one thing well: HTTP between Spring Boot services. This is exactly what is and is not covered.</p>
+        <table>
+          <tr><th>What</th><th>Status</th></tr>
+          <tr><td>Spring Boot 3.x, Java 17+, Spring MVC (servlet)</td><td class="yes">Supported</td></tr>
+          <tr><td>Incoming requests to your service</td><td class="yes">Supported</td></tr>
+          <tr><td>Outgoing calls with <code>RestTemplate</code> and <code>RestClient</code></td><td class="yes">Supported</td></tr>
+          <tr><td>Calls between two services that both run the starter</td><td class="yes">Joined into one arrow and one trace</td></tr>
+          <tr><td>Calls to hosts that do not run the starter</td><td class="yes">Shown as dashed nodes</td></tr>
+          <tr><td><code>WebClient</code>, OpenFeign, Spring WebFlux, Spring Boot 2</td><td class="no">Not yet</td></tr>
+          <tr><td>gRPC, message queues, raw TCP and UDP</td><td class="no">Not yet</td></tr>
+          <tr><td>XML and plain-text bodies</td><td class="no">Request is recorded, body is omitted (cannot be masked safely)</td></tr>
+        </table>
+        <p><a href="docs.html#limits">All limits and what is planned →</a></p>
+      </div>
+    </section>
+
+    <section class="alt">
+      <div class="wrap" style="text-align:center">
+        <h2>Ready to see your own services?</h2>
+        <p class="sub" style="margin-left:auto;margin-right:auto">The quickstart takes about ten minutes, and every command in it is copy-and-paste.</p>
+        <div class="cta" style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap">
+          <a class="btn" href="docs.html#quickstart">Start the quickstart</a>
+          <a class="btn ghost" href="docs.html#troubleshooting">Something not working?</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <div>© ServiceFlow · Apache License 2.0</div>
+      <div><a href="docs.html">Docs</a><a href="docs.html#troubleshooting">Troubleshooting</a><a href="https://github.com/Blood2Code/serviceflow">GitHub</a></div>
+    </div>
+  </footer>
+  <script src="app.js"></script>
+</body>
+</html>

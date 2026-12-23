@@ -24,16 +24,22 @@ public final class Masker {
 
     static final String MASK = "***";
 
+    /** Longer names are treated as secret outright. */
+    private static final int MAX_NAME = 256;
+
     /** Headers that carry a URL, whose query and fragment may hold tokens. */
     private static final List<String> URL_HEADERS = List.of("location", "referer", "content-location");
 
     private final ObjectMapper mapper = new ObjectMapper();
     private final List<String> fields;
     private final List<String> headers;
+    /** Each configured short entry split into words, index-aligned with {@code fields}. */
+    private final List<List<String>> shortFieldWords;
 
     public Masker(Collection<String> fields, Collection<String> headers) {
         this.fields = lower(fields);
         this.headers = lower(headers);
+        this.shortFieldWords = this.fields.stream().map(f -> f.length() > 4 ? List.<String>of() : wordsOf(f)).toList();
     }
 
     public Map<String, String> maskHeaders(Map<String, String> input) {
@@ -117,27 +123,60 @@ public final class Masker {
      * must be a whole word, otherwise they would hide "company", "mapping" or "span" as well.
      */
     private boolean isSecret(String name) {
+        // no real field is this long; treating it as secret also keeps matching cheap for hostile input
+        if (name.length() > MAX_NAME) return true;
         String lower = name.toLowerCase(Locale.ROOT);
         List<String> words = null;
-        for (String field : fields) {
+        for (int i = 0; i < fields.size(); i++) {
+            String field = fields.get(i);
             if (field.length() > 4) {
                 if (lower.contains(field)) return true;
             } else {
+                if (lower.equals(field)) return true;
                 if (words == null) words = wordsOf(name);
-                if (words.contains(field)) return true;
+                // the entry is split the same way as the name, so "cvv2" or "2fa" still match
+                if (containsSequence(words, shortFieldWords.get(i))) return true;
             }
         }
         return false;
     }
 
-    /** "cardPAN" -> card, pan; "PANNumber" -> pan, number; "cvv2" -> cvv, 2; "x-pin" -> x, pin. */
-    private static List<String> wordsOf(String name) {
-        String spaced = name
-                .replaceAll("([A-Z]+)([A-Z][a-z])", "$1 $2")
-                .replaceAll("([a-z0-9])([A-Z])", "$1 $2")
-                .replaceAll("([A-Za-z])([0-9])", "$1 $2")
-                .replaceAll("([0-9])([A-Za-z])", "$1 $2");
-        return List.of(spaced.toLowerCase(Locale.ROOT).split("[^a-z0-9]+"));
+    /**
+     * "cardPAN" -> card, pan; "PANNumber" -> pan, number; "cvv2" -> cvv, 2; "x-pin" -> x, pin.
+     * One pass over the characters, so the cost grows with the length and no more.
+     */
+    static List<String> wordsOf(String name) {
+        List<String> words = new ArrayList<>();
+        StringBuilder word = new StringBuilder();
+        int n = name.length();
+        for (int i = 0; i < n; i++) {
+            char c = name.charAt(i);
+            boolean upper = c >= 'A' && c <= 'Z', lowerCase = c >= 'a' && c <= 'z', digit = c >= '0' && c <= '9';
+            if (!(upper || lowerCase || digit)) {          // anything else separates words
+                if (word.length() > 0) { words.add(word.toString()); word.setLength(0); }
+                continue;
+            }
+            if (word.length() > 0) {
+                char prev = name.charAt(i - 1);
+                boolean prevDigit = prev >= '0' && prev <= '9', prevUpper = prev >= 'A' && prev <= 'Z', prevLower = prev >= 'a' && prev <= 'z';
+                boolean nextLower = i + 1 < n && name.charAt(i + 1) >= 'a' && name.charAt(i + 1) <= 'z';
+                boolean boundary = digit != prevDigit                      // letter <-> digit
+                        || (prevLower && upper)                            // aB
+                        || (prevUpper && upper && nextLower);              // ABc: the last capital starts the next word
+                if (boundary) { words.add(word.toString()); word.setLength(0); }
+            }
+            word.append(upper ? (char) (c + 32) : c);
+        }
+        if (word.length() > 0) words.add(word.toString());
+        return words;
+    }
+
+    private static boolean containsSequence(List<String> words, List<String> wanted) {
+        if (wanted.isEmpty() || wanted.size() > words.size()) return false;
+        for (int i = 0; i + wanted.size() <= words.size(); i++) {
+            if (words.subList(i, i + wanted.size()).equals(wanted)) return true;
+        }
+        return false;
     }
 
     private static List<String> lower(Collection<String> in) {

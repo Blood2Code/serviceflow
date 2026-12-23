@@ -34,8 +34,10 @@ public class FlowMetrics {
     private static final java.util.regex.Pattern NAME = java.util.regex.Pattern.compile("[A-Za-z0-9._:-]{1,64}");
     private static final java.util.Set<String> METHODS = java.util.Set.of("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRACE");
 
-    private final java.util.Set<String> seenServices = java.util.concurrent.ConcurrentHashMap.newKeySet();
-    private final java.util.Set<String> seenPeers = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    /** Services that have reported events themselves. Only these may appear as the source of an edge. */
+    private final java.util.Set<String> reportingServices = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    /** Hosts our services call. Kept apart so a flood of one kind of name cannot use up the other's allowance. */
+    private final java.util.Set<String> outboundHosts = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     private final PrometheusMeterRegistry registry = new PrometheusMeterRegistry(PrometheusConfig.DEFAULT);
     private final Counter ingested = Counter.builder("serviceflow.ingested.events")
@@ -44,18 +46,20 @@ public class FlowMetrics {
     public void record(String service, String direction, String peer, String method, Integer status, long durationMs) {
         if (service == null || direction == null) return;
         ingested.increment();
-        service = bounded(service, seenServices);
-        peer = peer == null ? null : bounded(peer, seenPeers);
+        service = bounded(service, reportingServices);
         String statusClass = statusClass(status);
         String verb = method != null && METHODS.contains(method.toUpperCase(java.util.Locale.ROOT)) ? method.toUpperCase(java.util.Locale.ROOT) : "OTHER";
         Duration took = Duration.ofMillis(Math.max(durationMs, 0));
         if (direction.equals("INBOUND")) {
             timer("serviceflow.server.requests", "service", service, "method", verb, "status", statusClass).record(took);
             if (peer != null && !peer.isBlank()) {
-                timer("serviceflow.edge.requests", "source", peer, "target", service, "status", statusClass).record(took);
+                // the caller's name comes from a request header anyone can forge, so only a service that has
+                // itself reported to us counts as a source; everything else is lumped together
+                String source = reportingServices.contains(peer) ? peer : "other";
+                timer("serviceflow.edge.requests", "source", source, "target", service, "status", statusClass).record(took);
             }
         } else if (direction.equals("OUTBOUND")) {
-            timer("serviceflow.client.requests", "service", service, "peer", peer == null ? "unknown" : peer,
+            timer("serviceflow.client.requests", "service", service, "peer", peer == null ? "unknown" : bounded(peer, outboundHosts),
                     "method", verb, "status", statusClass).record(took);
         }
     }

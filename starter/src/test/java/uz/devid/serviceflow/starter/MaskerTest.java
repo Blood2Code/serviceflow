@@ -87,4 +87,32 @@ class MaskerTest {
         assertThat(masker.maskQuery("page=2&access_token=abc&pass%77ord=x&q=ok"))
                 .isEqualTo("page=2&access_token=***&pass%77ord=***&q=ok");
     }
+
+    @Test
+    void aVeryLongNameIsNeitherSlowNorLeftUnmasked() {
+        String name = "A".repeat(500_000);
+        long start = System.nanoTime();
+        String out = masker.maskBody("{\"" + name + "\":\"v\"}", "application/json");
+        String query = masker.maskQuery(name + "=x");
+        assertThat((System.nanoTime() - start) / 1_000_000).as("ms").isLessThan(2_000);
+        assertThat(out).doesNotContain("\"v\"");
+        assertThat(query).isEqualTo(name + "=***");
+    }
+
+    @Test
+    void entriesWithDigitsMatchThemselvesAndTheirCompounds() {
+        Masker m = new Masker(List.of("cvv2", "2fa"), List.of());
+        String out = m.maskBody("{\"cvv2\":\"111\",\"cardCvv2\":\"222\",\"2fa\":\"333\",\"user2fa\":\"444\",\"cvv\":\"555\",\"two\":\"keep\"}", "application/json");
+        assertThat(out).doesNotContain("111").doesNotContain("222").doesNotContain("333").doesNotContain("444")
+                .contains("555").contains("keep");   // plain "cvv" was not configured here
+    }
+
+    @Test
+    void wordSplittingIsOnePass() {
+        assertThat(Masker.wordsOf("PANNumber")).containsExactly("pan", "number");
+        assertThat(Masker.wordsOf("cardPAN")).containsExactly("card", "pan");
+        assertThat(Masker.wordsOf("cvv2")).containsExactly("cvv", "2");
+        assertThat(Masker.wordsOf("x-pin_code")).containsExactly("x", "pin", "code");
+        assertThat(Masker.wordsOf("HTTPServer2Go")).containsExactly("http", "server", "2", "go");
+    }
 }

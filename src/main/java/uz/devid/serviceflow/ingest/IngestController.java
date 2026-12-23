@@ -27,6 +27,10 @@ import org.springframework.web.server.ResponseStatusException;
 @RequiredArgsConstructor
 public class IngestController {
 
+    /** Events per batch and characters per free-text field; the starter sends 100 and cuts bodies far below this. */
+    private static final int MAX_BATCH = 1000;
+    private static final int MAX_TEXT = 65_536;
+
     private final FlowEventRepository repository;
     private final ObjectMapper mapper;
     private final FlowMetrics metrics;
@@ -51,27 +55,33 @@ public class IngestController {
         if (!openIngest && !matches(ingestKey, key)) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         }
+        JsonNode incoming = batch.path("events");
+        if (incoming.size() > MAX_BATCH) return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE).build();
         List<FlowEventRecord> records = new ArrayList<>();
-        for (JsonNode e : batch.path("events")) {
+        for (JsonNode e : incoming) {
+            String direction = text(e, "direction", 16);
+            String id = text(e, "eventId", 64);
+            // a malformed event is skipped; it must not cost the rest of the batch
+            if (id == null || id.isBlank() || !("INBOUND".equals(direction) || "OUTBOUND".equals(direction))) continue;
             records.add(FlowEventRecord.builder()
-                    .eventId(text(e, "eventId"))
-                    .traceId(text(e, "traceId"))
-                    .spanId(text(e, "spanId"))
-                    .parentSpanId(text(e, "parentSpanId"))
-                    .service(text(e, "service"))
-                    .direction(text(e, "direction"))
-                    .peer(text(e, "peer"))
-                    .method(text(e, "method"))
-                    .path(cut(text(e, "path"), 2048))
-                    .query(cut(text(e, "query"), 2048))
+                    .eventId(id)
+                    .traceId(text(e, "traceId", 64))
+                    .spanId(text(e, "spanId", 64))
+                    .parentSpanId(text(e, "parentSpanId", 64))
+                    .service(text(e, "service", 255))
+                    .direction(direction)
+                    .peer(text(e, "peer", 255))
+                    .method(text(e, "method", 16))
+                    .path(text(e, "path", 2048))
+                    .query(text(e, "query", 2048))
                     .status(e.hasNonNull("status") ? e.get("status").asInt() : null)
                     .startedAtMs(e.path("startedAtMs").asLong())
                     .durationMs(e.path("durationMs").asLong())
-                    .requestHeaders(json(e.get("requestHeaders")))
-                    .responseHeaders(json(e.get("responseHeaders")))
-                    .requestBody(text(e, "requestBody"))
-                    .responseBody(text(e, "responseBody"))
-                    .error(cut(text(e, "error"), 1024))
+                    .requestHeaders(cut(json(e.get("requestHeaders")), MAX_TEXT))
+                    .responseHeaders(cut(json(e.get("responseHeaders")), MAX_TEXT))
+                    .requestBody(text(e, "requestBody", MAX_TEXT))
+                    .responseBody(text(e, "responseBody", MAX_TEXT))
+                    .error(text(e, "error", 1024))
                     .build());
         }
         repository.saveAll(records);
@@ -126,9 +136,10 @@ public class IngestController {
                 && MessageDigest.isEqual(expected.getBytes(StandardCharsets.UTF_8), given.getBytes(StandardCharsets.UTF_8));
     }
 
-    private static String text(JsonNode node, String field) {
+    /** A string field, with NUL characters removed (Postgres rejects them) and cut to its column size. */
+    private static String text(JsonNode node, String field, int max) {
         JsonNode value = node.get(field);
-        return value == null || value.isNull() ? null : value.asText();
+        return value == null || value.isNull() ? null : cut(value.asText().replace("\u0000", ""), max);
     }
 
     private static String cut(String value, int max) {

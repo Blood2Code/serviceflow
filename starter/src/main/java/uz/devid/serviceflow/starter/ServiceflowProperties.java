@@ -29,6 +29,12 @@ public class ServiceflowProperties {
     /** Record request and response bodies. Headers, status and timing are always recorded. */
     private boolean captureBodies = true;
 
+    /**
+     * Include exception messages in the recorded error. Off by default: messages often carry values
+     * (SQL parameters, URLs with tokens) that no masking rule can recognise. The class name is always kept.
+     */
+    private boolean captureErrorMessages = false;
+
     /** Bodies longer than this are cut (after masking). */
     private int maxBodyBytes = 8192;
 
@@ -39,7 +45,8 @@ public class ServiceflowProperties {
     private List<String> maskedFields = List.of(
             "password", "passwd", "secret", "token", "authorization", "apikey", "api_key",
             "cardnumber", "card_number", "pan", "cvv", "cvc", "pin", "otp",
-            "signature", "api-key", "session", "credential");
+            "signature", "api-key", "session", "credential",
+            "pincode", "otpcode", "smsotp", "cardpan", "cardno", "iban");
 
     /** Headers whose values are replaced. Compared case-insensitively. */
     private List<String> maskedHeaders = List.of(
@@ -67,6 +74,8 @@ public class ServiceflowProperties {
     public void setSampleRate(double sampleRate) { this.sampleRate = sampleRate; }
     public boolean isCaptureBodies() { return captureBodies; }
     public void setCaptureBodies(boolean captureBodies) { this.captureBodies = captureBodies; }
+    public boolean isCaptureErrorMessages() { return captureErrorMessages; }
+    public void setCaptureErrorMessages(boolean captureErrorMessages) { this.captureErrorMessages = captureErrorMessages; }
     public int getMaxBodyBytes() { return maxBodyBytes; }
     public void setMaxBodyBytes(int maxBodyBytes) { this.maxBodyBytes = maxBodyBytes; }
     public List<String> getExcludePaths() { return excludePaths; }

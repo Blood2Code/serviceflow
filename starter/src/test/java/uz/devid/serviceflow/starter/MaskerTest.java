@@ -23,9 +23,36 @@ class MaskerTest {
     }
 
     @Test
-    void stillMasksJsonThatWasCutOffMidway() {
+    void jsonThatCannotBeParsedIsOmittedNotGuessedAt() {
         String out = masker.maskBody("{\"password\":\"s3cret\",\"note\":\"long text that never ends", "application/json");
-        assertThat(out).doesNotContain("s3cret");
+        assertThat(out).doesNotContain("s3cret").contains("omitted");
+    }
+
+    @Test
+    void hostileInputIsMaskedInLinearTime() {
+        String hostile = "token".repeat(200_000);            // 1 MB with no '=' or '&'
+        long start = System.nanoTime();
+        masker.maskBody(hostile, "application/x-www-form-urlencoded");
+        masker.maskQuery(hostile);
+        masker.maskBody("{\"" + hostile, "application/json");
+        assertThat((System.nanoTime() - start) / 1_000_000).as("ms").isLessThan(2_000);
+    }
+
+    @Test
+    void compoundAndAcronymNamesAreRecognised() {
+        Masker m = new Masker(List.of("pan", "pin", "otp", "cvv", "pincode", "smsotp"), List.of());
+        String out = m.maskBody("{\"cvv2\":\"123\",\"PANNumber\":\"4111\",\"cardPAN\":\"4222\",\"pinCode\":\"9999\",\"smsOtp\":\"555\",\"x-pin\":\"7777\",\"company\":\"Acme\"}", "application/json");
+        assertThat(out).doesNotContain("123\"").doesNotContain("4111").doesNotContain("4222").doesNotContain("9999")
+                .doesNotContain("555").doesNotContain("7777").contains("Acme");
+    }
+
+    @Test
+    void urlHeadersHaveTheirQueryAndFragmentMasked() {
+        Map<String, String> out = masker.maskHeaders(Map.of(
+                "Location", "https://idp.example/cb?code=1&access_token=abc#id_token=xyz&state=ok",
+                "Referer", "https://app.example/page?password=pw&tab=2"));
+        assertThat(out.get("Location")).doesNotContain("abc").doesNotContain("xyz").contains("code=1").contains("state=ok");
+        assertThat(out.get("Referer")).doesNotContain("pw").contains("tab=2");
     }
 
     @Test

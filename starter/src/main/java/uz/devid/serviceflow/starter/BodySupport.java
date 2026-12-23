@@ -32,6 +32,20 @@ final class BodySupport {
         return masked.substring(0, max) + "…[truncated " + (masked.length() - max) + " chars]";
     }
 
+    /** The class name, plus the message only when the operator has opted in. */
+    static String describe(Throwable failure, ServiceflowProperties props) {
+        if (failure == null) return null;
+        // the container wraps what the application threw; the wrapper says nothing useful
+        while (failure.getCause() != null && failure.getClass().getSimpleName().endsWith("ServletException")) failure = failure.getCause();
+        String name = failure.getClass().getSimpleName();
+        return props.isCaptureErrorMessages() && failure.getMessage() != null ? name + ": " + failure.getMessage() : name;
+    }
+
+    /** A caller-supplied service name is only trusted if it looks like one; otherwise it is ignored. */
+    static String cleanServiceName(String value) {
+        return value != null && value.matches("[A-Za-z0-9._:-]{1,64}") ? value : null;
+    }
+
     private static Charset charset(String contentType) {
         if (contentType != null) {
             int at = contentType.toLowerCase(Locale.ROOT).indexOf("charset=");

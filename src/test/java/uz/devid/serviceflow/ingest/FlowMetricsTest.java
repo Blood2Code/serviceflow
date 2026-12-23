@@ -38,4 +38,16 @@ class FlowMetricsTest {
         metrics.record("orders", "INBOUND", null, "GET", 200, 5);
         assertThat(metrics.scrape()).doesNotContain("path=");
     }
+
+    @Test
+    void forgedNamesAndMethodsCannotCreateUnboundedSeries() {
+        FlowMetrics metrics = new FlowMetrics();
+        for (int i = 0; i < 500; i++) metrics.record("svc", "INBOUND", "peer-" + i, "GET", 200, 1);
+        metrics.record("svc", "INBOUND", "bad name with spaces", "FROB", 200, 1);
+
+        String text = metrics.scrape();
+        long sources = text.lines().filter(l -> l.startsWith("serviceflow_edge_requests_seconds_count")).count();
+        assertThat(sources).isLessThanOrEqualTo(202);   // 200 distinct + "other"
+        assertThat(text).contains("source=\"other\"").contains("method=\"OTHER\"").doesNotContain("bad name");
+    }
 }

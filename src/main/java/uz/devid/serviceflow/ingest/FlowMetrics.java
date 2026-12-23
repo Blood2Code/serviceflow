@@ -29,6 +29,14 @@ public class FlowMetrics {
         Duration.ofSeconds(1), Duration.ofSeconds(2), Duration.ofSeconds(5)
     };
 
+    /** Most distinct values kept per label; anything beyond is counted as "other" so a forged name cannot create series without end. */
+    private static final int MAX_VALUES = 200;
+    private static final java.util.regex.Pattern NAME = java.util.regex.Pattern.compile("[A-Za-z0-9._:-]{1,64}");
+    private static final java.util.Set<String> METHODS = java.util.Set.of("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRACE");
+
+    private final java.util.Set<String> seenServices = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private final java.util.Set<String> seenPeers = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
     private final PrometheusMeterRegistry registry = new PrometheusMeterRegistry(PrometheusConfig.DEFAULT);
     private final Counter ingested = Counter.builder("serviceflow.ingested.events")
             .description("Events accepted by the collector").register(registry);
@@ -36,8 +44,10 @@ public class FlowMetrics {
     public void record(String service, String direction, String peer, String method, Integer status, long durationMs) {
         if (service == null || direction == null) return;
         ingested.increment();
+        service = bounded(service, seenServices);
+        peer = peer == null ? null : bounded(peer, seenPeers);
         String statusClass = statusClass(status);
-        String verb = method == null ? "UNKNOWN" : method;
+        String verb = method != null && METHODS.contains(method.toUpperCase(java.util.Locale.ROOT)) ? method.toUpperCase(java.util.Locale.ROOT) : "OTHER";
         Duration took = Duration.ofMillis(Math.max(durationMs, 0));
         if (direction.equals("INBOUND")) {
             timer("serviceflow.server.requests", "service", service, "method", verb, "status", statusClass).record(took);
@@ -59,6 +69,15 @@ public class FlowMetrics {
                 .tags(tags)
                 .serviceLevelObjectives(BUCKETS)
                 .register(registry);
+    }
+
+    /** A label value must look like a name and the number of distinct values is capped. */
+    private static String bounded(String value, java.util.Set<String> seen) {
+        if (!NAME.matcher(value).matches()) return "other";
+        if (seen.contains(value)) return value;
+        if (seen.size() >= MAX_VALUES) return "other";
+        seen.add(value);
+        return value;
     }
 
     static String statusClass(Integer status) {

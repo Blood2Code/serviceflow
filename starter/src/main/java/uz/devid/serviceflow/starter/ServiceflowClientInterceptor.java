@@ -3,6 +3,7 @@ package uz.devid.serviceflow.starter;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.SequenceInputStream;
 import java.net.URI;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -15,7 +16,6 @@ import org.springframework.http.client.ClientHttpRequestExecution;
 import org.springframework.http.client.ClientHttpRequestInterceptor;
 import org.springframework.http.client.ClientHttpResponse;
 import org.springframework.util.AntPathMatcher;
-import org.springframework.util.StreamUtils;
 
 /**
  * The outgoing half: stamps every call made through RestTemplate or RestClient with the current
@@ -79,7 +79,9 @@ public class ServiceflowClientInterceptor implements ClientHttpRequestIntercepto
             status = code.value();
             response.getHeaders().forEach((name, values) -> responseHeaders.put(name, String.join(",", values)));
             if (response instanceof Replayable replay) {
-                responseBody = BodySupport.render(replay.bytes(), response.getHeaders().getFirst(HttpHeaders.CONTENT_TYPE), props, masker);
+                responseBody = replay.bytes() == null
+                        ? "[body omitted, larger than " + BodySupport.HARD_LIMIT_BYTES + " bytes]"
+                        : BodySupport.render(replay.bytes(), response.getHeaders().getFirst(HttpHeaders.CONTENT_TYPE), props, masker);
             }
         }
         Map<String, String> requestHeaders = new LinkedHashMap<>();
@@ -103,33 +105,47 @@ public class ServiceflowClientInterceptor implements ClientHttpRequestIntercepto
                 masker.maskHeaders(responseHeaders),
                 BodySupport.render(body, request.getHeaders().getFirst(HttpHeaders.CONTENT_TYPE), props, masker),
                 responseBody,
-                failure == null ? null : failure.getClass().getSimpleName() + ": " + failure.getMessage()));
+                BodySupport.describe(failure, props)));
     }
 
-    /** Buffers the body of a recordable response so it can be both shown and still consumed. */
+    /**
+     * Buffers up to the size limit of a recordable response so it can be both shown and still consumed.
+     * Reads at most limit+1 bytes: a bigger (or endless, chunked) body is not held in memory; what was read is
+     * put back in front of the unread rest, and the body is recorded as omitted.
+     */
     private ClientHttpResponse replayable(ClientHttpResponse response) throws IOException {
         if (!props.isCaptureBodies()) return response;
         String type = response.getHeaders().getFirst(HttpHeaders.CONTENT_TYPE);
-        long length = response.getHeaders().getContentLength();
-        if (!BodySupport.recordable(type) || type == null || length > BodySupport.HARD_LIMIT_BYTES) return response;
-        return new Replayable(response, StreamUtils.copyToByteArray(response.getBody()));
+        if (type == null || !BodySupport.recordable(type)) return response;
+        InputStream body = response.getBody();
+        byte[] head = body.readNBytes(BodySupport.HARD_LIMIT_BYTES + 1);
+        if (head.length <= BodySupport.HARD_LIMIT_BYTES) return new Replayable(response, head, null);
+        return new Replayable(response, head, body);
     }
 
     private static final class Replayable implements ClientHttpResponse {
         private final ClientHttpResponse delegate;
         private final byte[] bytes;
+        private final InputStream rest;   // non-null when the body was too big to keep
 
-        Replayable(ClientHttpResponse delegate, byte[] bytes) {
+        Replayable(ClientHttpResponse delegate, byte[] bytes, InputStream rest) {
             this.delegate = delegate;
             this.bytes = bytes;
+            this.rest = rest;
         }
 
-        byte[] bytes() { return bytes; }
+        /** The body for the event, or null when it was too big to record. */
+        byte[] bytes() { return rest == null ? bytes : null; }
+
+        long size() { return rest == null ? bytes.length : -1; }
 
         @Override public HttpStatusCode getStatusCode() throws IOException { return delegate.getStatusCode(); }
         @Override public String getStatusText() throws IOException { return delegate.getStatusText(); }
         @Override public HttpHeaders getHeaders() { return delegate.getHeaders(); }
-        @Override public InputStream getBody() { return new ByteArrayInputStream(bytes); }
+        @Override public InputStream getBody() {
+            ByteArrayInputStream head = new ByteArrayInputStream(bytes);
+            return rest == null ? head : new SequenceInputStream(head, rest);
+        }
         @Override public void close() { delegate.close(); }
     }
 }

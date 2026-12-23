@@ -116,13 +116,31 @@ class FlowCaptureTest {
     }
 
     @Test
-    void anUnhandledExceptionIsRecordedAsA500WithItsMessage() throws Exception {
+    void anUnhandledExceptionIsRecordedAsA500WithoutItsMessage() throws Exception {
         var response = rest.getForEntity("/boom", String.class);
         assertThat(response.getStatusCode().value()).isEqualTo(500);
 
         JsonNode inbound = find(COLLECTOR.await(1), "INBOUND", "/boom");
         assertThat(inbound.get("status").asInt()).isEqualTo(500);
-        assertThat(inbound.get("error").asText()).contains("kaboom");
+        // the class is kept, the message (which can carry secrets) is not unless the operator opts in
+        assertThat(inbound.get("error").asText()).isEqualTo("IllegalStateException");
+    }
+
+    @Test
+    void aHugeResponseIsStillDeliveredInFullButNotRecorded() throws Exception {
+        String length = rest.getForObject("/callbig", String.class);
+        assertThat(length).isEqualTo(String.valueOf("{\"data\":\"".length() + 2_000_000 + "\"}".length()));
+
+        long deadline = System.currentTimeMillis() + 5_000;
+        JsonNode outbound = null;
+        while (outbound == null && System.currentTimeMillis() < deadline) {
+            outbound = COLLECTOR.events().stream()
+                    .filter(e -> e.get("direction").asText().equals("OUTBOUND") && e.get("path").asText().equals("/big"))
+                    .findFirst().orElse(null);
+            if (outbound == null) Thread.sleep(50);
+        }
+        assertThat(outbound).isNotNull();
+        assertThat(outbound.get("responseBody").asText()).contains("omitted").hasSizeLessThan(200);
     }
 
     private static JsonNode find(List<JsonNode> events, String direction, String path) {

@@ -37,6 +37,17 @@ public class TestApp {
                     "http://localhost:" + env.getProperty("local.server.port") + "/echo", payload, String.class);
         }
 
+        /** A response far larger than the recording limit. */
+        @GetMapping(value = "/big", produces = MediaType.APPLICATION_JSON_VALUE)
+        String big() {
+            return "{\"data\":\"" + "x".repeat(2_000_000) + "\"}";
+        }
+
+        @GetMapping("/callbig")
+        String callBig() {
+            return String.valueOf(http.getForObject("http://localhost:" + env.getProperty("local.server.port") + "/big", String.class).length());
+        }
+
         @GetMapping("/boom")
         String boom() {
             throw new IllegalStateException("kaboom");

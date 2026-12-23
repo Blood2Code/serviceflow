@@ -98,7 +98,7 @@ public class ServiceflowFilter extends OncePerRequestFilter {
                 incoming != null ? incoming.spanId() : null,
                 service,
                 FlowEvent.Direction.INBOUND,
-                request.getHeader(TraceContext.SERVICE_HEADER),
+                BodySupport.cleanServiceName(request.getHeader(TraceContext.SERVICE_HEADER)),
                 request.getMethod(),
                 request.getRequestURI(),
                 masker.maskQuery(request.getQueryString()),
@@ -110,6 +110,6 @@ public class ServiceflowFilter extends OncePerRequestFilter {
                 masker.maskHeaders(responseHeaders),
                 BodySupport.render(request.getContentAsByteArray(), request.getContentType(), props, masker),
                 BodySupport.render(response.getContentAsByteArray(), response.getContentType(), props, masker),
-                failure == null ? null : failure.getClass().getSimpleName() + ": " + failure.getMessage()));
+                BodySupport.describe(failure, props)));
     }
 }

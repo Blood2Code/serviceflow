@@ -1,0 +1,6 @@
+# Use together with docker-compose.yml when the collector cannot be built inside Docker; see ../Dockerfile.prebuilt
+services:
+  collector:
+    build:
+      context: ..
+      dockerfile: Dockerfile.prebuilt

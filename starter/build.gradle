@@ -1,5 +1,6 @@
 plugins {
     id 'java-library'
+    id 'maven-publish'
     id 'io.spring.dependency-management' version '1.1.6'
 }
 
@@ -8,6 +9,7 @@ version = '0.1.0-SNAPSHOT'
 
 java {
     toolchain { languageVersion = JavaLanguageVersion.of(17) }
+    withSourcesJar()
 }
 
 repositories { mavenCentral() }
@@ -33,4 +35,23 @@ dependencies {
 
 tasks.named('test') {
     useJUnitPlatform()
+}
+
+publishing {
+    publications {
+        maven(MavenPublication) {
+            from components.java
+            artifactId = 'serviceflow-spring-boot-starter'
+            // write the versions Gradle resolved into the POM, so Maven and Gradle users both get them
+            versionMapping {
+                allVariants { fromResolutionResult() }
+            }
+            pom {
+                name = 'ServiceFlow Spring Boot starter'
+                description = 'Records HTTP traffic between Spring Boot services and sends it to a ServiceFlow collector.'
+                url = 'https://github.com/Blood2Code/serviceflow'
+                licenses { license { name = 'Apache License 2.0'; url = 'https://www.apache.org/licenses/LICENSE-2.0' } }
+            }
+        }
+    }
 }

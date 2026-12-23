@@ -1,1 +1,3 @@
 rootProject.name = 'serviceflow'
+include 'starter'
+include 'demo'

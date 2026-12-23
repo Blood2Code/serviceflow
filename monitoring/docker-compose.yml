@@ -1,0 +1,27 @@
+# Prometheus + Grafana for the ServiceFlow collector.
+#   docker compose -f monitoring/docker-compose.yml up -d     (Grafana password defaults to 12345; set GRAFANA_ADMIN_PASSWORD to change it)
+# Grafana: http://localhost:3000, user "admin", opens the ServiceFlow dashboard.
+# Both ports are bound to this machine only (Prometheus has no login of its own).
+# The collector must be running on the host at :8080.
+services:
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    container_name: serviceflow-prometheus
+    ports: ["127.0.0.1:9090:9090"]
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/read-key:/etc/prometheus/read-key:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  grafana:
+    image: grafana/grafana:11.3.0
+    container_name: serviceflow-grafana
+    ports: ["127.0.0.1:3000:3000"]
+    depends_on: [prometheus]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-12345}
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/serviceflow-overview.json
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro

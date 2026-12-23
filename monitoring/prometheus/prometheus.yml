@@ -1,0 +1,12 @@
+global:
+  scrape_interval: 5s
+
+scrape_configs:
+  - job_name: serviceflow
+    metrics_path: /metrics
+    # /metrics needs the collector's read key; the file holds just the key.
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/read-key
+    static_configs:
+      - targets: ['host.docker.internal:8080']   # the collector, running on the host

@@ -43,7 +43,8 @@ public class ServiceflowProperties {
 
     /** Headers whose values are replaced. Compared case-insensitively. */
     private List<String> maskedHeaders = List.of(
-            "authorization", "proxy-authorization", "cookie", "set-cookie", "x-api-key", "x-serviceflow-key");
+            "authorization", "proxy-authorization", "cookie", "set-cookie", "x-api-key", "x-serviceflow-key",
+            "x-serviceflow-read-key", "x-auth-token", "x-amz-security-token");
 
     /** Events waiting to be sent. When full, new events are dropped rather than slowing the app. */
     private int queueCapacity = 10_000;

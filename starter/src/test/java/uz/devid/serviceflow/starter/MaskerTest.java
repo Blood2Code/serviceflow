@@ -35,8 +35,24 @@ class MaskerTest {
     }
 
     @Test
-    void leavesOtherContentAlone() {
-        assertThat(masker.maskBody("plain text with password inside", "text/plain")).isEqualTo("plain text with password inside");
+    void bodiesItCannotMaskAreOmittedRatherThanRecorded() {
+        assertThat(masker.maskBody("<login><password>s3cret</password></login>", "application/xml"))
+                .doesNotContain("s3cret").contains("omitted");
+        assertThat(masker.maskBody("password=s3cret", "text/plain")).doesNotContain("s3cret").contains("omitted");
+        assertThat(masker.maskBody("anything", null)).doesNotContain("anything");
+    }
+
+    @Test
+    void headerNamesFollowTheSameRuleAsFields() {
+        assertThat(masker.maskHeaders(Map.of("X-Auth-Token", "t", "X-Amz-Security-Token", "t", "Accept", "json")))
+                .containsEntry("X-Auth-Token", "***").containsEntry("X-Amz-Security-Token", "***").containsEntry("Accept", "json");
+    }
+
+    @Test
+    void shortNamesMatchWholeWordsOnly() {
+        Masker m = new Masker(List.of("pan", "pin", "otp"), List.of());
+        String out = m.maskBody("{\"pan\":\"4111\",\"cardPin\":\"1234\",\"company\":\"Acme\",\"span\":\"x\",\"mapping\":\"y\"}", "application/json");
+        assertThat(out).doesNotContain("4111").doesNotContain("1234").contains("Acme").contains("\"span\":\"x\"").contains("\"mapping\":\"y\"");
     }
 
     @Test

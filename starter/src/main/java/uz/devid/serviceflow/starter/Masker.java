@@ -41,7 +41,8 @@ public final class Masker {
 
     public Map<String, String> maskHeaders(Map<String, String> input) {
         Map<String, String> out = new LinkedHashMap<>();
-        input.forEach((name, value) -> out.put(name, headers.contains(name.toLowerCase(Locale.ROOT)) ? MASK : value));
+        input.forEach((name, value) -> out.put(name,
+                headers.contains(name.toLowerCase(Locale.ROOT)) || isSecret(name) ? MASK : value));
         return out;
     }
 
@@ -82,7 +83,8 @@ public final class Masker {
             Matcher m = formPair.matcher(body);
             return m.replaceAll("$1" + Matcher.quoteReplacement(MASK));
         }
-        return body;
+        // XML, plain text and anything else: there is no safe way to find the secrets in it, so none of it is kept
+        return "[body omitted: " + (type.isEmpty() ? "unknown type" : type) + " cannot be masked]";
     }
 
     private void maskTree(JsonNode node) {
@@ -99,9 +101,21 @@ public final class Masker {
         }
     }
 
+    /**
+     * Long names ("password", "token") match anywhere in the field name. Short ones ("pan", "pin", "otp")
+     * must be a whole word, otherwise they would hide "company", "mapping" or "span" as well.
+     */
     private boolean isSecret(String name) {
         String lower = name.toLowerCase(Locale.ROOT);
-        for (String field : fields) if (lower.contains(field)) return true;
+        List<String> words = null;
+        for (String field : fields) {
+            if (field.length() > 4) {
+                if (lower.contains(field)) return true;
+            } else {
+                if (words == null) words = List.of(name.replaceAll("([a-z0-9])([A-Z])", "$1 $2").toLowerCase(Locale.ROOT).split("[^a-z0-9]+"));
+                if (words.contains(field)) return true;
+            }
+        }
         return false;
     }
 

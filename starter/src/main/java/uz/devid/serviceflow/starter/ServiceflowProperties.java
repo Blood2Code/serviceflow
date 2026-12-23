@@ -41,17 +41,30 @@ public class ServiceflowProperties {
     /** Ant-style paths never recorded. */
     private List<String> excludePaths = List.of("/actuator/**", "/error", "/favicon.ico", "/static/**");
 
-    /** Any JSON or form field whose name contains one of these has its value replaced. */
-    private List<String> maskedFields = List.of(
+    static final List<String> DEFAULT_MASKED_FIELDS = List.of(
             "password", "passwd", "secret", "token", "authorization", "apikey", "api_key",
             "cardnumber", "card_number", "pan", "cvv", "cvc", "pin", "otp",
             "signature", "api-key", "session", "credential",
             "pincode", "otpcode", "smsotp", "cardpan", "cardno", "iban");
 
-    /** Headers whose values are replaced. Compared case-insensitively. */
-    private List<String> maskedHeaders = List.of(
+    static final List<String> DEFAULT_MASKED_HEADERS = List.of(
             "authorization", "proxy-authorization", "cookie", "set-cookie", "x-api-key", "x-serviceflow-key",
             "x-serviceflow-read-key", "x-auth-token", "x-amz-security-token");
+
+    /**
+     * Replaces the built-in list of masked field names. To add names, use {@code additionalMaskedFields}
+     * instead, which keeps the built-in ones.
+     */
+    private List<String> maskedFields = DEFAULT_MASKED_FIELDS;
+
+    /** Names masked in addition to the built-in (or replaced) list. The safe way to add your own. */
+    private List<String> additionalMaskedFields = List.of();
+
+    /** Replaces the built-in list of masked headers. Compared case-insensitively. */
+    private List<String> maskedHeaders = DEFAULT_MASKED_HEADERS;
+
+    /** Headers masked in addition to the built-in (or replaced) list. */
+    private List<String> additionalMaskedHeaders = List.of();
 
     /** Events waiting to be sent. When full, new events are dropped rather than slowing the app. */
     private int queueCapacity = 10_000;
@@ -82,6 +95,33 @@ public class ServiceflowProperties {
     public void setExcludePaths(List<String> excludePaths) { this.excludePaths = excludePaths; }
     public List<String> getMaskedFields() { return maskedFields; }
     public void setMaskedFields(List<String> maskedFields) { this.maskedFields = maskedFields; }
+    public List<String> getAdditionalMaskedFields() { return additionalMaskedFields; }
+    public void setAdditionalMaskedFields(List<String> additionalMaskedFields) { this.additionalMaskedFields = additionalMaskedFields; }
+    public List<String> getAdditionalMaskedHeaders() { return additionalMaskedHeaders; }
+    public void setAdditionalMaskedHeaders(List<String> additionalMaskedHeaders) { this.additionalMaskedHeaders = additionalMaskedHeaders; }
+
+    /** The field names actually masked: the configured list plus the additional names, without repeats. */
+    public List<String> effectiveMaskedFields() { return union(maskedFields, additionalMaskedFields); }
+
+    /** The headers actually masked. */
+    public List<String> effectiveMaskedHeaders() { return union(maskedHeaders, additionalMaskedHeaders); }
+
+    /** Built-in field names that are no longer masked because {@code maskedFields} was replaced without them. */
+    public List<String> droppedDefaultFields() {
+        List<String> effective = effectiveMaskedFields().stream().map(String::toLowerCase).toList();
+        return DEFAULT_MASKED_FIELDS.stream().filter(f -> !effective.contains(f)).toList();
+    }
+
+    /** Built-in header names that are no longer masked. */
+    public List<String> droppedDefaultHeaders() {
+        List<String> effective = effectiveMaskedHeaders().stream().map(String::toLowerCase).toList();
+        return DEFAULT_MASKED_HEADERS.stream().filter(h -> !effective.contains(h)).toList();
+    }
+
+    private static List<String> union(List<String> a, List<String> b) {
+        return java.util.stream.Stream.concat(a.stream(), b.stream()).map(String::trim).filter(x -> !x.isEmpty()).distinct().toList();
+    }
+
     public List<String> getMaskedHeaders() { return maskedHeaders; }
     public void setMaskedHeaders(List<String> maskedHeaders) { this.maskedHeaders = maskedHeaders; }
     public int getQueueCapacity() { return queueCapacity; }

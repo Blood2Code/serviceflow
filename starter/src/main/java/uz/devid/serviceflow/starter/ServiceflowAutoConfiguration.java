@@ -30,7 +30,15 @@ public class ServiceflowAutoConfiguration {
 
     @Bean
     Masker serviceflowMasker(ServiceflowProperties props) {
-        return new Masker(props.getMaskedFields(), props.getMaskedHeaders());
+        if (!props.droppedDefaultFields().isEmpty()) {
+            log.warn("serviceflow: serviceflow.masked-fields replaces the built-in list and no longer masks {}. "
+                    + "To add names without losing these, use serviceflow.additional-masked-fields instead.", props.droppedDefaultFields());
+        }
+        if (!props.droppedDefaultHeaders().isEmpty()) {
+            log.warn("serviceflow: serviceflow.masked-headers replaces the built-in list and no longer masks {}. "
+                    + "Use serviceflow.additional-masked-headers to add headers.", props.droppedDefaultHeaders());
+        }
+        return new Masker(props.effectiveMaskedFields(), props.effectiveMaskedHeaders());
     }
 
     @Bean(destroyMethod = "close")

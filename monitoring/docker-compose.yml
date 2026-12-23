@@ -1,6 +1,8 @@
 # Prometheus + Grafana for the ServiceFlow collector.
 #   docker compose -f monitoring/docker-compose.yml up -d     (Grafana password defaults to 12345; set GRAFANA_ADMIN_PASSWORD to change it)
 # Grafana: http://localhost:3000, user "admin", opens the ServiceFlow dashboard.
+# Before the first start, create prometheus/read-key containing just the collector's READ_KEY
+# (see prometheus/read-key.example). If the file is missing Docker creates a folder in its place.
 # Both ports are bound to this machine only (Prometheus has no login of its own).
 # The collector must be running on the host at :8080.
 services:

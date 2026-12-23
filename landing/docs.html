@@ -188,8 +188,10 @@ RestTemplate bad = new RestTemplate();</code></pre>
         <tr><td><code>serviceflow.max-body-bytes</code></td><td><code>8192</code></td><td>A body longer than this is cut after masking.</td></tr>
         <tr><td><code>serviceflow.capture-error-messages</code></td><td><code>false</code></td><td>Include exception messages. Off because messages often contain values (SQL parameters, URLs with tokens). The exception class is always recorded.</td></tr>
         <tr><td><code>serviceflow.exclude-paths</code></td><td><code>/actuator/**</code>, <code>/error</code>, <code>/favicon.ico</code>, <code>/static/**</code></td><td>Ant-style paths that are never recorded, incoming or outgoing. Setting this replaces the default list.</td></tr>
-        <tr><td><code>serviceflow.masked-fields</code></td><td>see <a href="#privacy">below</a></td><td>Names whose values are replaced with <code>***</code>. Setting this replaces the default list, so include the defaults you still want.</td></tr>
-        <tr><td><code>serviceflow.masked-headers</code></td><td>see <a href="#privacy">below</a></td><td>Headers whose values are replaced. Also replaces the default.</td></tr>
+        <tr><td><code>serviceflow.additional-masked-fields</code></td><td><i>empty</i></td><td><b>Use this to add your own field names.</b> They are masked on top of the built-in list (see <a href="#privacy">below</a>).</td></tr>
+        <tr><td><code>serviceflow.additional-masked-headers</code></td><td><i>empty</i></td><td>Your own header names, masked on top of the built-in list.</td></tr>
+        <tr><td><code>serviceflow.masked-fields</code></td><td>built-in list</td><td>Replaces the whole built-in list. Rarely needed; a warning is logged at startup naming every built-in name you dropped.</td></tr>
+        <tr><td><code>serviceflow.masked-headers</code></td><td>built-in list</td><td>Replaces the built-in header list, with the same warning.</td></tr>
         <tr><td><code>serviceflow.queue-capacity</code></td><td><code>10000</code></td><td>Events waiting to be sent. When full, new events are dropped.</td></tr>
         <tr><td><code>serviceflow.batch-size</code></td><td><code>100</code></td><td>Events per delivery.</td></tr>
         <tr><td><code>serviceflow.flush-interval</code></td><td><code>1s</code></td><td>How often queued events are sent.</td></tr>
@@ -212,8 +214,10 @@ RestTemplate bad = new RestTemplate();</code></pre>
       <p>Default masked field names: <code>password, passwd, secret, token, authorization, apikey, api_key, cardnumber, card_number, pan, cvv, cvc, pin, otp, signature, api-key, session, credential, pincode, otpcode, smsotp, cardpan, cardno, iban</code>.</p>
       <p>Default masked headers: <code>authorization, proxy-authorization, cookie, set-cookie, x-api-key, x-serviceflow-key, x-serviceflow-read-key, x-auth-token, x-amz-security-token</code>. Any header whose name matches a masked field (for example <code>x-user-token</code>) is masked too.</p>
       <p><b>How names are matched.</b> Case does not matter. An entry longer than 4 letters (<code>password</code>, <code>token</code>) matches anywhere in the name: <code>accessToken</code>, <code>user_password</code>. A short entry (<code>pan</code>, <code>pin</code>, <code>otp</code>, <code>cvv</code>) matches only as a whole word: <code>cardPAN</code>, <code>pin_code</code> and <code>cvv2</code> are masked, but <code>company</code> and <code>mapping</code> are left alone.</p>
-      <p><b>Add your own fields</b> by listing the defaults you still want plus your own:</p>
-<pre><code>serviceflow.masked-fields=password,secret,token,authorization,pan,cvv,otp,passport,tin,birthdate</code></pre>
+      <p><b>Add your own fields</b> with <code>additional-masked-fields</code>. The built-in names stay masked:</p>
+<pre><code>serviceflow.additional-masked-fields=passport,tin,birthdate
+serviceflow.additional-masked-headers=x-user-session</code></pre>
+      <p>Only if you want to <i>remove</i> a built-in name, set <code>serviceflow.masked-fields</code> to your own full list. ServiceFlow then logs a warning at startup that names everything you dropped.</p>
       <div class="note warn">Masking is a safety net, not a guarantee. Review what your services send, add your own field names, and treat the collector’s database as sensitive anyway. To record no bodies at all, set <code>serviceflow.capture-bodies=false</code>.</div>
 
       <h2 id="grafana">Grafana and Prometheus</h2>
@@ -222,6 +226,7 @@ RestTemplate bad = new RestTemplate();</code></pre>
 <pre><code>cd serviceflow
 printf '%s' "$(grep READ_KEY deploy/.env | cut -d= -f2)" &gt; monitoring/prometheus/read-key
 GRAFANA_ADMIN_PASSWORD=choose-a-password docker compose -f monitoring/docker-compose.yml up -d</code></pre>
+      <p>The file <code>monitoring/prometheus/read-key</code> holds your real key, so it is ignored by git and never committed. <code>read-key.example</code> next to it shows the format.</p>
       <p>Open <a href="http://localhost:3000">http://localhost:3000</a>, user <code>admin</code>. The <b>ServiceFlow — Overview</b> dashboard is the home page. Without <code>GRAFANA_ADMIN_PASSWORD</code> the password defaults to <code>12345</code>; always set your own anywhere but a laptop.</p>
       <p>The stack looks for the collector at <code>host.docker.internal:8080</code> (the machine running Docker). If the collector uses another port or machine, edit <code>monitoring/prometheus/prometheus.yml</code>.</p>
       <h3>Using your own Prometheus</h3>

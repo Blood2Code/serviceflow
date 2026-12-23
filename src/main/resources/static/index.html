@@ -1,48 +1,48 @@
 <!DOCTYPE html>
 <html lang="en">
-
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>ServiceFlow Dashboard</title>
-    <link rel="stylesheet" href="style.css">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ServiceFlow</title>
+  <link rel="stylesheet" href="style.css">
 </head>
-
 <body>
-    <div class="sidebar">
-        <div class="logo">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                stroke-linecap="round" stroke-linejoin="round">
-                <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
-            </svg>
-            ServiceFlow
-        </div>
-        <div class="nav-item active">
-            <span>Dashboard</span>
-        </div>
-        <div class="nav-item">
-            <span>Services</span>
-        </div>
-        <div class="nav-item">
-            <span>Settings</span>
-        </div>
-    </div>
+  <header class="top">
+    <div class="brand">ServiceFlow</div>
+    <div class="live" id="live"><span class="dot"></span><span id="liveText">connecting</span></div>
+    <div class="meta" id="meta"></div>
+    <button class="ghost" id="forgetKey" title="Forget the saved read key">Change key</button>
+  </header>
 
-    <div class="main-content">
-        <div class="header">
-            <h2>Traceflow Analytics</h2>
-            <input type="text" class="search-bar" placeholder="Search transactions...">
-        </div>
+  <main>
+    <section class="stage" id="stage">
+      <svg id="graph" role="img" aria-label="Service map"></svg>
+      <div class="empty" id="empty" hidden>
+        <h2>No traffic yet</h2>
+        <p>Add the starter to a Spring Boot service and set one property:</p>
+        <pre>serviceflow.collector-url=http://localhost:8080/api/ingest
+serviceflow.api-key=&lt;ingest key&gt;</pre>
+        <p>Services appear here as soon as they call each other.</p>
+      </div>
+      <div class="legend">
+        <span><i class="swatch ok"></i>calls</span>
+        <span><i class="swatch bad"></i>last call failed</span>
+        <span><i class="swatch ext"></i>not instrumented</span>
+      </div>
+    </section>
 
-        <div class="transaction-list" id="transactionList">
-            <!-- Transactions will be injected here by JS -->
-            <div class="transaction-card" style="text-align: center; color: var(--text-secondary);">
-                Loading transactions...
-            </div>
-        </div>
-    </div>
+    <aside class="panel" id="panel" hidden></aside>
+  </main>
 
-    <script src="script.js"></script>
+  <div class="gate" id="gate" hidden>
+    <form id="gateForm">
+      <h2>Read key</h2>
+      <p id="gateMsg">Enter the collector's read key to see traffic.</p>
+      <input id="keyInput" type="password" autocomplete="off" placeholder="serviceflow.read-key" autofocus>
+      <button type="submit">Open</button>
+    </form>
+  </div>
+
+  <script src="app.js"></script>
 </body>
-
 </html>

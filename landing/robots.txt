@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://serviceflow.joinlab.uz/sitemap.xml

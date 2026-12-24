@@ -83,7 +83,7 @@ docker compose up -d --build</code></pre>
 }
 
 dependencies {
-    implementation 'com.github.Blood2Code:serviceflow:v0.2.5'
+    implementation 'com.github.Blood2Code:serviceflow:v0.2.6'
 }</code></pre>
       <p>Maven:</p>
 <pre><code>&lt;repositories&gt;
@@ -96,7 +96,7 @@ dependencies {
 &lt;dependency&gt;
   &lt;groupId&gt;com.github.Blood2Code&lt;/groupId&gt;
   &lt;artifactId&gt;serviceflow&lt;/artifactId&gt;
-  &lt;version&gt;v0.2.5&lt;/version&gt;
+  &lt;version&gt;v0.2.6&lt;/version&gt;
 &lt;/dependency&gt;</code></pre>
       <p><b>Alternative: build the starter yourself</b> (useful offline or on a restricted network):</p>
 <pre><code>git clone https://github.com/Blood2Code/serviceflow.git
@@ -119,6 +119,7 @@ serviceflow.api-key=PASTE_INGEST_KEY_HERE</code></pre>
 
       <h3>Step 4. Look at the map</h3>
       <p>Send some traffic through your services (open your app, call an endpoint). Refresh the collector page: your services appear as nodes within a couple of seconds, and new requests show up live. Click a service to see what it received and sent; click a request to see headers and bodies; press <b>Open trace</b> to follow one request across all services.</p>
+      <p>With many services the map wraps into rows to fit your window. <b>Drag a service</b> to put it where you want; it never lands on top of another one, and your arrangement is remembered in this browser. <b>Reset layout</b> (top right) goes back to the automatic one.</p>
       <p>Did something not appear? Go to <a href="#troubleshooting">Troubleshooting</a>.</p>
 
       <h2 id="embedded">No collector: show the map inside your service</h2>

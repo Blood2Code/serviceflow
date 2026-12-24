@@ -19,7 +19,22 @@ const state = {
   socket: null,
   retry: 0,
   dirty: false,
+  pos: new Map(),             // node name -> {x, y}: where the user dragged it (loaded below)
+  drag: null,
 };
+
+/* ---------- remembered positions (per browser, per page address) ---------- */
+const LAYOUT_STORE = 'serviceflow.layout:' + location.pathname;
+function loadPositions() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(LAYOUT_STORE) || '{}');
+    return new Map(Object.entries(raw).filter(([, p]) => p && Number.isFinite(p.x) && Number.isFinite(p.y)));
+  } catch { return new Map(); }
+}
+state.pos = loadPositions();
+function savePositions() {
+  try { localStorage.setItem(LAYOUT_STORE, JSON.stringify(Object.fromEntries(state.pos))); } catch { /* storage full or blocked: positions last until reload */ }
+}
 
 /* ---------- tiny DOM helpers ---------- */
 function h(tag, attrs, ...kids) {
@@ -116,9 +131,49 @@ function buildGraph() {
   return { nodes: [...nodes.values()], edges: [...edges.values()] };
 }
 
-const NODE_H = 46, LAYER_GAP = 120, COL_GAP = 36, PAD = 60;
+const NODE_H = 46, LAYER_GAP = 120, ROW_GAP = 78, COL_GAP = 36, PAD = 60, MARGIN = 12;
 
-function layout(graph) {
+/** Split one layer into rows no wider than maxRow, so a wide layer wraps instead of stretching the page. */
+function wrapRows(layer, maxRow) {
+  const rows = [];
+  let row = [], used = 0;
+  for (const n of layer) {
+    const need = n.w + (row.length ? COL_GAP : 0);
+    if (row.length && used + need > maxRow) { rows.push(row); row = []; used = 0; }
+    used += n.w + (row.length ? COL_GAP : 0);
+    row.push(n);
+  }
+  if (row.length) rows.push(row);
+  return rows;
+}
+
+/** True when two nodes (centre x, y and width w) are closer than MARGIN. */
+function overlaps(a, b, margin = MARGIN) {
+  return Math.abs(a.x - b.x) < (a.w + b.w) / 2 + margin && Math.abs(a.y - b.y) < NODE_H + margin;
+}
+
+/** Push nodes that are not pinned out of the way of the ones that are, until nothing overlaps. */
+function separate(nodes, pinned) {
+  for (let pass = 0; pass < 40; pass++) {
+    let moved = false;
+    for (let i = 0; i < nodes.length; i++) {
+      for (let j = i + 1; j < nodes.length; j++) {
+        const a = nodes[i], b = nodes[j];
+        if (!overlaps(a, b)) continue;
+        // move the one that is free; if both are free (or both pinned) the later one gives way
+        const mover = pinned.has(b.name) && !pinned.has(a.name) ? a : b;
+        const fixed = mover === a ? b : a;
+        const dx = (mover.w + fixed.w) / 2 + MARGIN - Math.abs(mover.x - fixed.x);
+        const dy = NODE_H + MARGIN - Math.abs(mover.y - fixed.y);
+        if (dx <= dy) mover.x += (mover.x >= fixed.x ? 1 : -1) * dx; else mover.y += (mover.y >= fixed.y ? 1 : -1) * dy;
+        moved = true;
+      }
+    }
+    if (!moved) break;
+  }
+}
+
+function layout(graph, available) {
   const { nodes, edges } = graph;
   const byName = new Map(nodes.map((n) => [n.name, n]));
   const out = new Map(nodes.map((n) => [n.name, []]));
@@ -169,13 +224,37 @@ function layout(graph) {
   }
 
   for (const n of nodes) n.w = Math.max(112, n.name.length * 7.6 + 34);
-  const widths = layers.map((l) => l.reduce((sum, n) => sum + n.w, 0) + COL_GAP * Math.max(0, l.length - 1));
-  const width = Math.max(...widths, 360) + PAD * 2;
-  layers.forEach((l, li) => {
-    let x = PAD + (width - PAD * 2 - widths[li]) / 2;
-    for (const n of l) { n.x = x + n.w / 2; n.y = PAD + li * LAYER_GAP + NODE_H / 2; n.layer = li; x += n.w + COL_GAP; }
+  // rows wrap at the width of the window, so the page grows downwards, not sideways
+  const maxRow = Math.max(360, available - PAD * 2);
+  const grid = layers.map((l) => wrapRows(l, maxRow));
+  const rowWidth = (row) => row.reduce((sum, n) => sum + n.w, 0) + COL_GAP * Math.max(0, row.length - 1);
+  const widest = Math.max(360, ...grid.flat().map(rowWidth));
+  const width = Math.max(available, widest + PAD * 2);
+  let y = PAD + NODE_H / 2;
+  grid.forEach((rows, li) => {
+    rows.forEach((row, ri) => {
+      let x = (width - rowWidth(row)) / 2;
+      for (const n of row) { n.x = x + n.w / 2; n.y = y; n.layer = li; x += n.w + COL_GAP; }
+      y += ri < rows.length - 1 ? ROW_GAP : 0;
+    });
+    y += LAYER_GAP;
   });
-  return { width, height: PAD * 2 + Math.max(0, layers.length - 1) * LAYER_GAP + NODE_H, byName, back };
+  let height = y - LAYER_GAP + NODE_H / 2 + PAD;
+
+  // places the user chose win over the automatic ones; everything else steps aside
+  const pinned = new Set();
+  for (const n of nodes) {
+    const p = state.pos.get(n.name);
+    if (p) { n.x = p.x; n.y = p.y; pinned.add(n.name); }
+  }
+  separate(nodes, pinned);
+  for (const n of nodes) {
+    n.x = Math.max(n.w / 2 + MARGIN, n.x);
+    n.y = Math.max(NODE_H / 2 + MARGIN, n.y);
+  }
+  const right = Math.max(...nodes.map((n) => n.x + n.w / 2)) + PAD;
+  const bottom = Math.max(...nodes.map((n) => n.y + NODE_H / 2)) + PAD;
+  return { width: Math.max(width, right), height: Math.max(height, bottom), byName, back };
 }
 
 /* ---------- rendering the graph ---------- */
@@ -199,7 +278,8 @@ function renderGraph() {
   svg.replaceChildren();
   if (!nodes.length) { svg.setAttribute('width', 0); svg.setAttribute('height', 0); return; }
 
-  const geo = layout(state.graph);
+  const geo = layout(state.graph, Math.max(480, $('stage').clientWidth - 8));
+  state.geo = geo;
   svg.setAttribute('width', geo.width);
   svg.setAttribute('height', geo.height);
   svg.setAttribute('viewBox', `0 0 ${geo.width} ${geo.height}`);
@@ -215,20 +295,23 @@ function renderGraph() {
     const a = geo.byName.get(e.source), b = geo.byName.get(e.target);
     const path = edgePath(a, b);
     const related = sel && (e.source === sel || e.target === sel);
-    const cls = ['edge', e.bad ? 'bad' : '', sel && !related ? 'dim' : '', related ? 'hot' : '',
+    const cls = ['edge', edges.length > 12 && !e.bad ? 'crowded' : '', e.bad ? 'bad' : '', sel && !related ? 'dim' : '', related ? 'hot' : '',
       (state.pulses.get(e.source + '>' + e.peer) || 0) > now ? 'pulse' : ''].filter(Boolean).join(' ');
     edgeLayer.append(s('path', { class: cls, d: path, 'marker-end': `url(#${e.bad ? 'arrow-bad' : 'arrow'})` }));
     const hit = s('path', { class: 'edge-hit', d: path });
     hit.append(s('title', {}, `${e.source} → ${e.target}\n${e.count} calls, avg ${Math.round(e.ms / e.count)} ms`));
     edgeLayer.append(hit);
     if (!sel || related) {
-      const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
-      labelLayer.append(s('text', { class: 'edge-label', x: mx, y: my }, `${e.count} · ${Math.round(e.ms / e.count)}ms`));
+      // near the called end: labels of many edges leaving one node then sit above their own targets instead of piling up mid-way
+      const t = b.layer > a.layer ? 0.8 : 0.5;
+      const lx = a.x + (b.x - a.x) * t, ly = a.y + (b.y - a.y) * t - 4;
+      labelLayer.append(s('text', { class: 'edge-label', x: lx, y: ly }, `${e.count} · ${Math.round(e.ms / e.count)}ms`));
     }
   }
   for (const n of nodes) {
     const cls = ['node', n.external ? 'ext' : '', sel === n.name ? 'sel' : ''].filter(Boolean).join(' ');
-    const g = s('g', { class: cls, transform: `translate(${n.x - n.w / 2},${n.y - NODE_H / 2})`, onclick: () => select(n.name) });
+    const g = s('g', { class: cls + (state.drag && state.drag.name === n.name ? ' drag' : ''), transform: `translate(${n.x - n.w / 2},${n.y - NODE_H / 2})`,
+      onpointerdown: (ev) => startDrag(ev, n) });
     g.append(s('rect', { width: n.w, height: NODE_H, rx: NODE_H / 2 }));
     g.append(s('text', { x: n.w / 2, y: 20 }, n.name));
     g.append(s('text', { class: 'sub', x: n.w / 2, y: 35 }, `${n.in} in · ${n.out} out`));
@@ -237,6 +320,63 @@ function renderGraph() {
   }
   svg.append(edgeLayer, labelLayer, nodeLayer);
 }
+
+/* ---------- dragging nodes ---------- */
+/** The free position closest to {x, y}, searched in growing rings (up to 220 px away); null if there is none. */
+function nearestFree(want, free, maxX, minX) {
+  if (free(want)) return want;
+  for (let r = 12; r <= 220; r += 12) {
+    let best = null, bestD = Infinity;
+    const steps = Math.max(12, Math.round(r / 5));
+    for (let i = 0; i < steps; i++) {
+      const a = (i / steps) * Math.PI * 2;
+      const p = { x: Math.min(Math.max(want.x + Math.cos(a) * r, minX), maxX), y: Math.max(want.y + Math.sin(a) * r, NODE_H / 2 + MARGIN) };
+      const d = Math.hypot(p.x - want.x, p.y - want.y);
+      if (d < bestD && free(p)) { best = p; bestD = d; }
+    }
+    if (best) return best;
+  }
+  return null;
+}
+
+// A press that moves less than a few pixels is a click (select); a longer one moves the node, never onto another node.
+function startDrag(ev, n) {
+  if (ev.button !== 0) return;
+  ev.preventDefault();
+  const rect = $('graph').getBoundingClientRect();
+  state.drag = { name: n.name, startX: ev.clientX, startY: ev.clientY, offX: ev.clientX - rect.left - n.x, offY: ev.clientY - rect.top - n.y, moved: false };
+}
+
+window.addEventListener('pointermove', (ev) => {
+  const d = state.drag;
+  if (!d) return;
+  if (!d.moved && Math.hypot(ev.clientX - d.startX, ev.clientY - d.startY) < 5) return;
+  d.moved = true;
+  const geo = state.geo, me = geo.byName.get(d.name);
+  const rect = $('graph').getBoundingClientRect();
+  const want = {
+    x: Math.min(Math.max(ev.clientX - rect.left - d.offX, me.w / 2 + MARGIN), geo.width - me.w / 2 - MARGIN),
+    y: Math.max(ev.clientY - rect.top - d.offY, NODE_H / 2 + MARGIN),
+  };
+  const others = state.graph.nodes.filter((o) => o.name !== d.name);
+  const free = (p) => !others.some((o) => overlaps({ x: p.x, y: p.y, w: me.w }, o));
+  // where the pointer is, or the closest free place to it: a node dropped on another one lands next to it, never on top
+  const ok = nearestFree(want, free, geo.width - me.w / 2 - MARGIN, me.w / 2 + MARGIN);
+  if (!ok || (ok.x === me.x && ok.y === me.y)) return;
+  state.pos.set(d.name, ok);
+  redrawGraphSoon();
+});
+
+window.addEventListener('pointerup', () => {
+  const d = state.drag;
+  if (!d) return;
+  state.drag = null;
+  if (d.moved) { savePositions(); redrawGraphSoon(); } else select(d.name);
+});
+window.addEventListener('pointercancel', () => { state.drag = null; redrawGraphSoon(); });
+
+let resizeTimer;
+window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(scheduleRender, 150); });
 
 /* ---------- the side panel ---------- */
 function select(name) {
@@ -366,6 +506,12 @@ function renderTrace(panel) {
 }
 
 /* ---------- render scheduling ---------- */
+// while a node is being dragged only the picture is redrawn, on the next frame, so it follows the pointer
+let frame = 0;
+function redrawGraphSoon() {
+  if (frame) return;
+  frame = requestAnimationFrame(() => { frame = 0; renderGraph(); });
+}
 function scheduleRender() {
   if (state.dirty) return;
   state.dirty = true;
@@ -443,6 +589,7 @@ if (location.hash) history.replaceState(null, '', location.pathname);
 
 start().then(() => { if (hash.get('trace')) openTrace(hash.get('trace')); });
 });
+$('resetLayout').addEventListener('click', () => { state.pos.clear(); savePositions(); scheduleRender(); });
 $('forgetKey').addEventListener('click', () => { localStorage.removeItem(KEY_STORE); state.key = ''; if (state.socket) state.socket.close(); askKey('Enter the collector\'s read key.'); });
 
 async function start() {

@@ -83,7 +83,7 @@ docker compose up -d --build</code></pre>
 }
 
 dependencies {
-    implementation 'com.github.Blood2Code:serviceflow:v0.2.2'
+    implementation 'com.github.Blood2Code:serviceflow:v0.2.3'
 }</code></pre>
       <p>Maven:</p>
 <pre><code>&lt;repositories&gt;
@@ -96,7 +96,7 @@ dependencies {
 &lt;dependency&gt;
   &lt;groupId&gt;com.github.Blood2Code&lt;/groupId&gt;
   &lt;artifactId&gt;serviceflow&lt;/artifactId&gt;
-  &lt;version&gt;v0.2.2&lt;/version&gt;
+  &lt;version&gt;v0.2.3&lt;/version&gt;
 &lt;/dependency&gt;</code></pre>
       <p><b>Alternative: build the starter yourself</b> (useful offline or on a restricted network):</p>
 <pre><code>git clone https://github.com/Blood2Code/serviceflow.git
@@ -124,9 +124,9 @@ serviceflow.api-key=PASTE_INGEST_KEY_HERE</code></pre>
       <h2 id="embedded">No collector: show the map inside your service</h2>
       <p>For one service (or a quick look) you can skip the collector. The starter then records into a store of its own and serves the map at <code>/serviceflow/</code> on the service’s own port. It sees that service’s incoming and outgoing calls, not other services’ traffic.</p>
 <pre><code>serviceflow.embedded.enabled=true
-serviceflow.embedded.read-key=A_LONG_RANDOM_KEY
+serviceflow.embedded.read-key=PASTE_THE_OUTPUT_OF_openssl_rand_-hex_24
 serviceflow.embedded.storage=memory</code></pre>
-      <p>Open <code>http://HOST:PORT/serviceflow/</code> and enter the read key. The key is required, at least 16 characters, and not an obvious placeholder; otherwise the page stays closed. Each client address gets 10 wrong tries a minute, then HTTP 429. The page works even when the service has its own login (Spring Security), because it checks the key itself.</p>
+      <p>Make the key with <code>openssl rand -hex 24</code> and paste the result; do not invent one. Open <code>http://HOST:PORT/serviceflow/</code> and enter it. The key is required, at least 16 characters, and not an obvious placeholder; otherwise the page stays closed. Each client address gets 10 wrong tries a minute, then HTTP 429. The address is the connection’s own; behind a reverse proxy, tell Spring Boot which proxy to trust (<code>server.forward-headers-strategy</code> and the proxy settings) so clients are told apart, otherwise they all share the proxy’s address. The page works even when the service has its own login (Spring Security), because it checks the key itself.</p>
       <table>
         <tr><th><code>serviceflow.embedded.storage</code></th><th>Where events are kept</th></tr>
         <tr><td><code>memory</code> (default)</td><td>The last 5000 events in memory, lost on restart. Nothing to set up.</td></tr>

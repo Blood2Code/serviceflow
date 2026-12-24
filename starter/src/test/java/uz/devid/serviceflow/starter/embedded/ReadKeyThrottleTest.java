@@ -56,7 +56,7 @@ class ReadKeyThrottleTest {
 
     @Test
     void weakKeysAreRefused() {
-        assertThat(List.of("", "short", "aaaaaaaaaaaaaaaaaaaa", "changeme-changeme-1", "your-key-goes-here-123", "1234567890123456"))
+        assertThat(List.of("", "short", "aaaaaaaaaaaaaaaaaaaa", "changeme-changeme-1", "your-key-goes-here-123", "1234567890123456", "A_LONG_RANDOM_KEY", "a-long-random-key-here", "YOUR_KEY_HERE_12345", "PASTE_THE_OUTPUT_OF_openssl_rand_-hex_24"))
                 .allMatch(EmbeddedProperties::weakKey);
         assertThat(EmbeddedProperties.weakKey(null)).isTrue();
         assertThat(EmbeddedProperties.weakKey("p7Jx-93kQzLw-2mVbN8t")).isFalse();

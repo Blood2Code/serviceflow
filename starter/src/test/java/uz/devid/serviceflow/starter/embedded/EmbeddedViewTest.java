@@ -25,7 +25,7 @@ import uz.devid.serviceflow.starter.TestApp;
             "serviceflow.flush-interval=100ms",
             "serviceflow.embedded.enabled=true",
             "serviceflow.embedded.storage=app",
-            "serviceflow.embedded.read-key=secret-read-key-0123",
+            "serviceflow.embedded.read-key=p7Jx93kQzLw2mVbN8tRf",
             "spring.datasource.url=jdbc:h2:mem:viewtest;DB_CLOSE_DELAY=-1"
         })
 class EmbeddedViewTest {
@@ -48,7 +48,7 @@ class EmbeddedViewTest {
         while ((seen = store.recent(100, null)).size() < 3 && System.currentTimeMillis() < deadline) Thread.sleep(50);
         assertThat(seen).extracting(StoredEvent::path).contains("/call", "/echo");
 
-        ResponseEntity<String> api = get("/serviceflow/api/events?limit=50", "secret-read-key-0123");
+        ResponseEntity<String> api = get("/serviceflow/api/events?limit=50", "p7Jx93kQzLw2mVbN8tRf");
         assertThat(api.getStatusCode()).isEqualTo(HttpStatus.OK);
         JsonNode events = new ObjectMapper().readTree(api.getBody());
         assertThat(events.isArray()).isTrue();
@@ -56,7 +56,7 @@ class EmbeddedViewTest {
         assertThat(events.get(0).get("startedAtMs").asLong()).isPositive();
 
         String trace = events.get(0).get("traceId").asText();
-        assertThat(get("/serviceflow/api/traces/" + trace, "secret-read-key-0123").getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(get("/serviceflow/api/traces/" + trace, "p7Jx93kQzLw2mVbN8tRf").getStatusCode()).isEqualTo(HttpStatus.OK);
     }
 
     @Test
@@ -76,7 +76,7 @@ class EmbeddedViewTest {
 
     @Test
     void theViewDoesNotRecordItself() throws Exception {
-        get("/serviceflow/api/events", "secret-read-key-0123");
+        get("/serviceflow/api/events", "p7Jx93kQzLw2mVbN8tRf");
         Thread.sleep(600);
         // the test's own HTTP client is instrumented too and records its OUTBOUND side; the application side must not appear
         assertThat(store.recent(1000, null)).noneMatch(e -> "INBOUND".equals(e.direction()) && e.path() != null && e.path().startsWith("/serviceflow"));

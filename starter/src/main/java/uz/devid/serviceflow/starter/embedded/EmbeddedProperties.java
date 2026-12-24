@@ -65,9 +65,11 @@ public class EmbeddedProperties {
     public static boolean weakKey(String key) {
         if (key == null || key.length() < 16) return true;
         if (key.chars().distinct().count() < 8) return true;
-        String lower = key.toLowerCase(java.util.Locale.ROOT);
-        for (String word : new String[] {"changeme", "change-me", "password", "placeholder", "your-key", "yourkey", "paste", "example", "123456789"}) {
-            if (lower.contains(word)) return true;
+        // compare without case, dashes, underscores and spaces, so "A_LONG_RANDOM_KEY" and "a-long-random-key" are the same word
+        String plain = key.toLowerCase(java.util.Locale.ROOT).replaceAll("[-_\\s.]", "");
+        for (String word : new String[] {"changeme", "password", "placeholder", "yourkey", "paste", "example", "longrandomkey", "randomkey",
+                "readkey", "secretkey", "123456789", "qwerty", "letmein", "serviceflow"}) {
+            if (plain.contains(word)) return true;
         }
         return false;
     }

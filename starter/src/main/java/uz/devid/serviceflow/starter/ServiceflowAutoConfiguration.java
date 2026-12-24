@@ -4,17 +4,21 @@ import jakarta.servlet.DispatcherType;
 import java.util.EnumSet;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import java.lang.reflect.Proxy;
+import org.springframework.beans.factory.FactoryBean;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
-import org.springframework.boot.web.client.RestTemplateCustomizer;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.Ordered;
 import org.springframework.core.env.Environment;
+import org.springframework.util.ClassUtils;
+import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestTemplate;
 
 /**
@@ -71,31 +75,90 @@ public class ServiceflowAutoConfiguration {
         }
     }
 
+    /**
+     * Outbound calls are hooked through Spring Boot's RestTemplateCustomizer / RestClientCustomizer, which every Spring
+     * app already applies to the builders it creates. Boot 4 moved both interfaces to another package, so they are
+     * implemented with a proxy found by name at runtime: one jar works on Boot 3 and Boot 4.
+     */
     @Configuration(proxyBeanMethods = false)
     @ConditionalOnExpression("'${serviceflow.collector-url:}' != '' and ${serviceflow.enabled:true}")
-    @ConditionalOnClass(RestTemplate.class)
-    static class OutboundRestTemplate {
+    @ConditionalOnClass(name = "org.springframework.web.client.RestTemplate")
+    static class Outbound {
 
         @Bean
-        RestTemplateCustomizer serviceflowRestTemplateCustomizer(
+        ServiceflowClientInterceptor serviceflowClientInterceptor(
                 ServiceflowProperties props, FlowSender sender, Masker masker, Environment env) {
-            ServiceflowClientInterceptor interceptor =
-                    new ServiceflowClientInterceptor(props, serviceName(props, env), sender, masker);
-            return restTemplate -> restTemplate.getInterceptors().add(interceptor);
+            return new ServiceflowClientInterceptor(props, serviceName(props, env), sender, masker);
+        }
+
+        @Bean
+        @ConditionalOnClass(name = "org.springframework.boot.web.client.RestTemplateCustomizer")
+        static FactoryBean<Object> serviceflowRestTemplateCustomizerBoot3(ObjectProvider<ServiceflowClientInterceptor> i) {
+            return new CustomizerFactory("org.springframework.boot.web.client.RestTemplateCustomizer", i);
+        }
+
+        @Bean
+        @ConditionalOnClass(name = "org.springframework.boot.restclient.RestTemplateCustomizer")
+        static FactoryBean<Object> serviceflowRestTemplateCustomizerBoot4(ObjectProvider<ServiceflowClientInterceptor> i) {
+            return new CustomizerFactory("org.springframework.boot.restclient.RestTemplateCustomizer", i);
+        }
+
+        @Bean
+        @ConditionalOnClass(name = "org.springframework.boot.web.client.RestClientCustomizer")
+        static FactoryBean<Object> serviceflowRestClientCustomizerBoot3(ObjectProvider<ServiceflowClientInterceptor> i) {
+            return new CustomizerFactory("org.springframework.boot.web.client.RestClientCustomizer", i);
+        }
+
+        @Bean
+        @ConditionalOnClass(name = "org.springframework.boot.restclient.RestClientCustomizer")
+        static FactoryBean<Object> serviceflowRestClientCustomizerBoot4(ObjectProvider<ServiceflowClientInterceptor> i) {
+            return new CustomizerFactory("org.springframework.boot.restclient.RestClientCustomizer", i);
         }
     }
 
-    @Configuration(proxyBeanMethods = false)
-    @ConditionalOnExpression("'${serviceflow.collector-url:}' != '' and ${serviceflow.enabled:true}")
-    @ConditionalOnClass(name = "org.springframework.web.client.RestClient")
-    static class OutboundRestClient {
+    /** A customizer of the given Boot interface that adds the interceptor to whatever it is handed. */
+    static final class CustomizerFactory implements FactoryBean<Object> {
+        private final Class<?> type;
+        private final ObjectProvider<ServiceflowClientInterceptor> interceptor;
+        private final Object proxy;
 
-        @Bean
-        org.springframework.boot.web.client.RestClientCustomizer serviceflowRestClientCustomizer(
-                ServiceflowProperties props, FlowSender sender, Masker masker, Environment env) {
-            ServiceflowClientInterceptor interceptor =
-                    new ServiceflowClientInterceptor(props, serviceName(props, env), sender, masker);
-            return builder -> builder.requestInterceptor(interceptor);
+        CustomizerFactory(String interfaceName, ObjectProvider<ServiceflowClientInterceptor> interceptor) {
+            this.interceptor = interceptor;
+            ClassLoader loader = ServiceflowAutoConfiguration.class.getClassLoader();
+            this.type = ClassUtils.resolveClassName(interfaceName, loader);
+            this.proxy = Proxy.newProxyInstance(loader, new Class<?>[] {type}, (self, method, args) -> {
+                if ("customize".equals(method.getName()) && args != null && args.length == 1) {
+                    apply(args[0]);
+                    return null;
+                }
+                return switch (method.getName()) {
+                    case "hashCode" -> System.identityHashCode(self);
+                    case "equals" -> self == args[0];
+                    case "toString" -> "serviceflow " + type.getSimpleName();
+                    default -> null;
+                };
+            });
+        }
+
+        private void apply(Object target) {
+            ServiceflowClientInterceptor i = interceptor.getObject();
+            if (target instanceof RestTemplate restTemplate) {
+                if (!restTemplate.getInterceptors().contains(i)) {
+                    restTemplate.getInterceptors().add(i);
+                }
+            } else if (target instanceof RestClient.Builder builder) {
+                builder.requestInterceptor(i);
+            }
+        }
+
+        @Override
+        public Object getObject() {
+            return proxy;
+        }
+
+        @Override
+        public Class<?> getObjectType() {
+            return type;
         }
     }
 }

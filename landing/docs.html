@@ -52,7 +52,7 @@
       <p><b>You need:</b></p>
       <ul>
         <li>A machine with <b>Docker</b> and <b>Docker Compose v2</b> (the <code>docker compose</code> command) for the collector. 1 GB of free memory is enough to start.</li>
-        <li>Services built with <b>Java 17+</b> and <b>Spring Boot 3.x</b> using Spring MVC (the usual <code>spring-boot-starter-web</code>).</li>
+        <li>Services built with <b>Java 17+</b> and <b>Spring Boot 3.x or 4.x</b> using Spring MVC (the usual <code>spring-boot-starter-web</code>).</li>
       </ul>
       <div class="note">To see <b>arrows</b> between services, at least two services must run the starter. One service alone shows up as a single node with its requests.</div>
 
@@ -365,8 +365,8 @@ docker compose -f docker-compose.yml -f docker-compose.prebuilt.yml up -d --buil
       </div>
 
       <div class="sol"><h3>The build fails with <code>javax.servlet</code> errors, or the service uses WebFlux</h3>
-        <p class="cause"><b>Why:</b> the starter needs Spring Boot 3 with Spring MVC (<code>jakarta.servlet</code>). Spring Boot 2 and WebFlux are not supported.</p>
-        <p class="fix"><b>Do this:</b> use it on Boot 3 MVC services. Other services can still appear on the map as dashed nodes when a Boot 3 service calls them.</p>
+        <p class="cause"><b>Why:</b> the starter needs Spring Boot 3 or 4 with Spring MVC (<code>jakarta.servlet</code>). Spring Boot 2 and WebFlux are not supported.</p>
+        <p class="fix"><b>Do this:</b> use it on Boot 3 or 4 MVC services. Other services can still appear on the map as dashed nodes when an instrumented service calls them.</p>
       </div>
 
       <div class="sol"><h3>Grafana panels say “No data”</h3>
@@ -380,7 +380,7 @@ docker compose -f docker-compose.yml -f docker-compose.prebuilt.yml up -d --buil
       <p>Honest list of what ServiceFlow does not do today:</p>
       <ul>
         <li><b>HTTP only.</b> No gRPC, message queues (Kafka, RabbitMQ), or raw TCP/UDP. Capturing traffic below HTTP is on the roadmap.</li>
-        <li><b>Spring Boot 3 with Spring MVC only.</b> No Spring Boot 2, no WebFlux.</li>
+        <li><b>Spring Boot 3 or 4 with Spring MVC only</b> (the same jar works on both). No Spring Boot 2, no WebFlux.</li>
         <li><b>Outgoing calls through <code>RestTemplate</code> and <code>RestClient</code> only.</b> <code>WebClient</code> and OpenFeign are not captured yet.</li>
         <li><b>No automatic cleanup.</b> Old events stay until you delete them (see <a href="#maintenance">Delete old events</a>).</li>
         <li><b>One shared read key.</b> There are no user accounts or roles yet. Anyone with the read key sees everything.</li>

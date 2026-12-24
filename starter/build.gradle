@@ -19,15 +19,17 @@ dependencyManagement {
 }
 
 dependencies {
-    api 'org.springframework.boot:spring-boot-starter'
+    // Spring Boot itself comes from the host application (3.x or 4.x); the starter must not pin or pull a version.
+    compileOnly 'org.springframework.boot:spring-boot-starter'
+    compileOnly 'org.springframework:spring-web'
     implementation 'com.fasterxml.jackson.core:jackson-databind'
 
     // The host application brings its own web stack; the starter only hooks into what is there.
-    compileOnly 'org.springframework:spring-web'
     compileOnly 'jakarta.servlet:jakarta.servlet-api'
 
     annotationProcessor 'org.springframework.boot:spring-boot-configuration-processor'
 
+    testImplementation 'org.springframework.boot:spring-boot-starter'
     testImplementation 'org.springframework.boot:spring-boot-starter-web'
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
@@ -50,6 +52,11 @@ publishing {
                 name = 'ServiceFlow Spring Boot starter'
                 description = 'Records HTTP traffic between Spring Boot services and sends it to a ServiceFlow collector.'
                 url = 'https://github.com/Blood2Code/serviceflow'
+                // the dependency-management plugin adds its Boot BOM import to the POM; consumers must not inherit it
+                withXml { xml ->
+                    def root = xml.asNode()
+                    root.children().findAll { it instanceof Node && it.name().toString().endsWith('dependencyManagement') }.each { root.remove(it) }
+                }
                 licenses { license { name = 'Apache License 2.0'; url = 'https://www.apache.org/licenses/LICENSE-2.0' } }
             }
         }

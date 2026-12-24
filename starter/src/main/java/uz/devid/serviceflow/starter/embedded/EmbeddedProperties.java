@@ -19,7 +19,7 @@ public class EmbeddedProperties {
     private Storage storage = Storage.MEMORY;
     /** Where the page lives, relative to the application's context path. */
     private String path = "/serviceflow";
-    /** The page and API refuse everything without this key. Required: the embedded view stays off when it is blank. */
+    /** The page and API refuse everything without this key. Required, at least 16 characters: the embedded view stays closed otherwise. */
     private String readKey;
     /** Events older than this are deleted. */
     private Duration retention = Duration.ofDays(3);

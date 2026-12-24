@@ -90,8 +90,8 @@ public class ServiceflowAutoConfiguration {
             String base = props.getEmbedded().normalizedPath();
             FilterRegistrationBean<EmbeddedUiFilter> registration = new FilterRegistrationBean<>(
                     new EmbeddedUiFilter(base, key == null ? "" : key, store));
-            if (key == null || key.isBlank()) {
-                log.error("serviceflow: serviceflow.embedded.read-key is not set, so {} stays closed (events are still recorded)", base);
+            if (key == null || key.length() < 16) {
+                log.error("serviceflow: serviceflow.embedded.read-key must be set and at least 16 characters, so {} stays closed (events are still recorded)", base);
                 registration.setEnabled(false);
             }
             registration.addUrlPatterns(base, base + "/*");

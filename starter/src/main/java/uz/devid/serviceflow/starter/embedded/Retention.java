@@ -22,7 +22,7 @@ public class Retention implements AutoCloseable {
             try {
                 store.purgeBefore(System.currentTimeMillis() - keep.toMillis());
             } catch (RuntimeException e) {
-                log.warn("serviceflow: could not delete old events: {}", e.toString());
+                log.warn("serviceflow: could not delete old events: {}", Safe.describe(e));
             }
         }, 5, 600, TimeUnit.SECONDS);
     }

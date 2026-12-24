@@ -40,7 +40,7 @@ public class JdbcEventStore implements EventStore {
         try (Connection c = dataSource.getConnection()) {
             product = c.getMetaData().getDatabaseProductName();
         } catch (SQLException e) {
-            throw new IllegalStateException("cannot connect to the database: " + e.getMessage(), e);
+            throw new IllegalStateException("cannot connect to the database (" + Safe.describe(e) + ")");
         }
         this.dialect = Dialect.of(product);
         this.description = "table " + TABLE + " in " + product + " (" + source + ")";
@@ -128,7 +128,7 @@ public class JdbcEventStore implements EventStore {
                     last = single;
                 }
             }
-            if (last != null) log.debug("serviceflow: some events were not stored: {}", last.toString());
+            if (last != null) log.debug("serviceflow: some events were not stored: {}", Safe.describe(last));
         }
     }
 

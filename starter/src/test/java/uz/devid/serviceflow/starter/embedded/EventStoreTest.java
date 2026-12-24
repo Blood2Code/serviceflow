@@ -94,6 +94,16 @@ class EventStoreTest {
     }
 
     @Test
+    void logsNeverCarryDriverMessages() {
+        java.sql.SQLException e = new java.sql.SQLException("jdbc:mysql://host/db?user=root&password=hunter2 Key (event_id)=(abc)", "23505", 1062);
+        String text = Safe.describe(new IllegalStateException("wrapped", e));
+        assertThat(text).contains("SQLException").contains("23505").doesNotContain("hunter2").doesNotContain("abc");
+        assertThat(Safe.describe(new RuntimeException("secret detail"))).isEqualTo("RuntimeException");
+        assertThatThrownBy(() -> new JdbcEventStore(new DriverManagerDataSource("jdbc:h2:tcp://127.0.0.1:1/none;password=hunter2"), true, "t"))
+                .hasMessageNotContaining("hunter2");
+    }
+
+    @Test
     void indexNamesFitOracleThirtyCharacterLimit() {
         assertThat(List.of("sf_ev_trace_ix", "sf_ev_start_ix", "sf_events")).allMatch(n -> n.length() <= 30);
         assertThat(UUID.randomUUID().toString()).hasSize(36);   // event ids are UUIDs: they fit VARCHAR(64)

@@ -34,7 +34,7 @@ public final class StoreFactory {
                 }
             }
         } catch (RuntimeException | LinkageError e) {
-            log.error("serviceflow: cannot use storage '{}' ({}); keeping events in memory instead", p.getStorage(), e.toString());
+            log.error("serviceflow: cannot use storage '{}' ({}); keeping events in memory instead", p.getStorage(), Safe.describe(e));
             return new MemoryEventStore(p.getMaxEvents());
         }
     }

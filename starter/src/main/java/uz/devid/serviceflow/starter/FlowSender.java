@@ -88,7 +88,7 @@ public class FlowSender implements AutoCloseable {
                 sent.addAndGet(batch.size());
             } catch (RuntimeException e) {
                 dropped.addAndGet(batch.size());
-                warn("could not store " + batch.size() + " events (" + e.getClass().getSimpleName() + ": " + e.getMessage() + ")");
+                warn("could not store " + batch.size() + " events (" + uz.devid.serviceflow.starter.embedded.Safe.describe(e) + ")");
             }
             return;
         }

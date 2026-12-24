@@ -17,7 +17,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 /**
  * Serves the map and its small JSON API under {@code <app>/serviceflow/}. It runs before Spring Security, so the
  * application's own login does not get in the way, and for the same reason it does its own check: every API call
- * needs the read key, compared in constant time, and repeated wrong keys are throttled.
+ * needs the read key, compared in constant time, and wrong keys get 429 after too many tries, and the right key is never blocked.
  */
 public class EmbeddedUiFilter extends OncePerRequestFilter {
 
@@ -80,19 +80,16 @@ public class EmbeddedUiFilter extends OncePerRequestFilter {
     }
 
     private boolean authorized(HttpServletRequest req, HttpServletResponse res) throws IOException {
+        // the right key is always accepted, so wrong guesses from someone else can never lock the real user out
+        String given = req.getHeader("X-Serviceflow-Read-Key");
+        if (given != null && MessageDigest.isEqual(readKey, given.getBytes(StandardCharsets.UTF_8))) return true;
         long now = System.currentTimeMillis();
         if (now - failureWindowStart > 60_000) {
             failureWindowStart = now;
             failures.set(0);
         }
-        if (failures.get() >= MAX_FAILURES_PER_MINUTE) {
-            res.sendError(429);
-            return false;
-        }
-        String given = req.getHeader("X-Serviceflow-Read-Key");
-        if (given != null && MessageDigest.isEqual(readKey, given.getBytes(StandardCharsets.UTF_8))) return true;
-        failures.incrementAndGet();
-        res.sendError(HttpServletResponse.SC_UNAUTHORIZED);
+        // past the limit a wrong key is told to slow down instead of being told "wrong"; the key is long enough that guessing is hopeless
+        res.sendError(failures.incrementAndGet() > MAX_FAILURES_PER_MINUTE ? 429 : HttpServletResponse.SC_UNAUTHORIZED);
         return false;
     }
 

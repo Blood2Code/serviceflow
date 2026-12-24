@@ -29,9 +29,11 @@ public class ServiceflowClientInterceptor implements ClientHttpRequestIntercepto
     private final FlowSender sender;
     private final Masker masker;
     private final AntPathMatcher matcher = new AntPathMatcher();
+    private final PeerNamer peers;
 
     public ServiceflowClientInterceptor(ServiceflowProperties props, String service, FlowSender sender, Masker masker) {
         this.props = props;
+        this.peers = new PeerNamer(props.getPeerNames(), props.getPeerPathDepth());
         this.service = service;
         this.sender = sender;
         this.masker = masker;
@@ -94,7 +96,7 @@ public class ServiceflowClientInterceptor implements ClientHttpRequestIntercepto
                 parent != null ? parent.spanId() : null,
                 service,
                 FlowEvent.Direction.OUTBOUND,
-                uri.getPort() > 0 ? uri.getHost() + ":" + uri.getPort() : uri.getHost(),
+                peers.name(uri),
                 request.getMethod().name(),
                 uri.getPath(),
                 masker.maskQuery(uri.getRawQuery()),

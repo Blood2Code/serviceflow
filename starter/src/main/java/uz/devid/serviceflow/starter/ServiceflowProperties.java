@@ -80,6 +80,22 @@ public class ServiceflowProperties {
     private final uz.devid.serviceflow.starter.embedded.EmbeddedProperties embedded = new uz.devid.serviceflow.starter.embedded.EmbeddedProperties();
 
     public uz.devid.serviceflow.starter.embedded.EmbeddedProperties getEmbedded() { return embedded; }
+    /**
+     * Names for called addresses, as {@code host/path-prefix=name}, for example {@code api.example.com/mw/loan=loan-service}.
+     * The longest matching prefix wins. For an API gateway that fronts several services.
+     */
+    private List<String> peerNames = List.of();
+
+    /**
+     * Without a matching peer name, name a called address after its host plus this many path segments
+     * (2 turns api.example.com/mw/loan/v1/x into api.example.com/mw/loan). 0 means the host alone.
+     */
+    private int peerPathDepth = 0;
+
+    public List<String> getPeerNames() { return peerNames; }
+    public void setPeerNames(List<String> peerNames) { this.peerNames = peerNames; }
+    public int getPeerPathDepth() { return peerPathDepth; }
+    public void setPeerPathDepth(int peerPathDepth) { this.peerPathDepth = peerPathDepth; }
     public String getCollectorUrl() { return collectorUrl; }
     public void setCollectorUrl(String collectorUrl) { this.collectorUrl = collectorUrl; }
     public String getApiKey() { return apiKey; }

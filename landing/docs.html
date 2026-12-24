@@ -83,7 +83,7 @@ docker compose up -d --build</code></pre>
 }
 
 dependencies {
-    implementation 'com.github.Blood2Code:serviceflow:v0.2.4'
+    implementation 'com.github.Blood2Code:serviceflow:v0.2.5'
 }</code></pre>
       <p>Maven:</p>
 <pre><code>&lt;repositories&gt;
@@ -96,7 +96,7 @@ dependencies {
 &lt;dependency&gt;
   &lt;groupId&gt;com.github.Blood2Code&lt;/groupId&gt;
   &lt;artifactId&gt;serviceflow&lt;/artifactId&gt;
-  &lt;version&gt;v0.2.4&lt;/version&gt;
+  &lt;version&gt;v0.2.5&lt;/version&gt;
 &lt;/dependency&gt;</code></pre>
       <p><b>Alternative: build the starter yourself</b> (useful offline or on a restricted network):</p>
 <pre><code>git clone https://github.com/Blood2Code/serviceflow.git
@@ -206,6 +206,8 @@ RestTemplate bad = new RestTemplate();</code></pre>
         <tr><td><code>serviceflow.service-name</code></td><td><code>spring.application.name</code></td><td>Name shown on the map.</td></tr>
         <tr><td><code>serviceflow.enabled</code></td><td><code>true</code></td><td>Set <code>false</code> to switch recording off without removing the URL.</td></tr>
         <tr><td><code>serviceflow.sample-rate</code></td><td><code>1.0</code></td><td>Share of exchanges recorded, 0.0 to 1.0. Use <code>0.1</code> to record one in ten on a very busy service. Traces still link up for the ones recorded.</td></tr>
+        <tr><td><code>serviceflow.peer-names</code></td><td>none</td><td>Names for called addresses, one <code>host/path-prefix=name</code> per entry, for an API gateway that fronts several services: <code>api.example.com/gw/orders=orders</code>. Longest prefix wins.</td></tr>
+        <tr><td><code>serviceflow.peer-path-depth</code></td><td><code>0</code></td><td>Without a matching name, call an address host plus this many path segments (<code>2</code>: <code>api.example.com/gw/orders</code>). <code>0</code> uses the host only.</td></tr>
         <tr><td><code>serviceflow.capture-bodies</code></td><td><code>true</code></td><td>Record request and response bodies. Headers, status and timing are always recorded.</td></tr>
         <tr><td><code>serviceflow.max-body-bytes</code></td><td><code>8192</code></td><td>A body longer than this is cut after masking.</td></tr>
         <tr><td><code>serviceflow.capture-error-messages</code></td><td><code>false</code></td><td>Include exception messages. Off because messages often contain values (SQL parameters, URLs with tokens). The exception class is always recorded.</td></tr>

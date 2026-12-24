@@ -75,6 +75,9 @@ public class ServiceflowProperties {
 
     private Duration sendTimeout = Duration.ofSeconds(2);
 
+    private final uz.devid.serviceflow.starter.embedded.EmbeddedProperties embedded = new uz.devid.serviceflow.starter.embedded.EmbeddedProperties();
+
+    public uz.devid.serviceflow.starter.embedded.EmbeddedProperties getEmbedded() { return embedded; }
     public String getCollectorUrl() { return collectorUrl; }
     public void setCollectorUrl(String collectorUrl) { this.collectorUrl = collectorUrl; }
     public String getApiKey() { return apiKey; }

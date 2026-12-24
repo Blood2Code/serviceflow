@@ -2,6 +2,7 @@ package uz.devid.serviceflow.starter;
 
 import jakarta.servlet.DispatcherType;
 import java.util.EnumSet;
+import javax.sql.DataSource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import java.lang.reflect.Proxy;
@@ -19,6 +20,10 @@ import org.springframework.core.Ordered;
 import org.springframework.core.env.Environment;
 import org.springframework.util.ClassUtils;
 import org.springframework.web.client.RestClient;
+import uz.devid.serviceflow.starter.embedded.EmbeddedUiFilter;
+import uz.devid.serviceflow.starter.embedded.EventStore;
+import uz.devid.serviceflow.starter.embedded.Retention;
+import uz.devid.serviceflow.starter.embedded.StoreFactory;
 import org.springframework.web.client.RestTemplate;
 
 /**
@@ -27,10 +32,13 @@ import org.springframework.web.client.RestTemplate;
  */
 @AutoConfiguration
 @EnableConfigurationProperties(ServiceflowProperties.class)
-@ConditionalOnExpression("'${serviceflow.collector-url:}' != '' and ${serviceflow.enabled:true}")
+@ConditionalOnExpression(ServiceflowAutoConfiguration.ACTIVE)
 public class ServiceflowAutoConfiguration {
 
     private static final Logger log = LoggerFactory.getLogger(ServiceflowAutoConfiguration.class);
+
+    /** Records when a collector is configured or the embedded view is on, unless switched off with serviceflow.enabled=false. */
+    static final String ACTIVE = "${serviceflow.enabled:true} and ('${serviceflow.collector-url:}' != '' or ${serviceflow.embedded.enabled:false})";
 
     @Bean
     Masker serviceflowMasker(ServiceflowProperties props) {
@@ -46,10 +54,52 @@ public class ServiceflowAutoConfiguration {
     }
 
     @Bean(destroyMethod = "close")
-    FlowSender serviceflowSender(ServiceflowProperties props, Environment env) {
+    FlowSender serviceflowSender(ServiceflowProperties props, Environment env, ObjectProvider<EventStore> store) {
         String service = serviceName(props, env);
+        EventStore local = store.getIfAvailable();
+        if (local != null) {
+            log.info("serviceflow: recording as '{}' into {}; map at {}", service, local.describe(), props.getEmbedded().normalizedPath());
+            return new FlowSender(props, service, local::save);
+        }
         log.info("serviceflow: recording as '{}' and sending to {}", service, props.getCollectorUrl());
         return new FlowSender(props, service);
+    }
+
+    /** The embedded view: its own storage, a page and an API at serviceflow.embedded.path. Needs a read key. */
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnExpression(ACTIVE + " and ${serviceflow.embedded.enabled:false}")
+    static class Embedded {
+
+        @Bean(destroyMethod = "close")
+        EventStore serviceflowEventStore(ServiceflowProperties props, ObjectProvider<DataSource> appDataSource) {
+            EventStore store = StoreFactory.create(props.getEmbedded(), appDataSource);
+            log.info("serviceflow: embedded storage is {}", store.describe());
+            return store;
+        }
+
+        @Bean(destroyMethod = "close")
+        Retention serviceflowRetention(ServiceflowProperties props, EventStore store) {
+            return new Retention(store, props.getEmbedded().getRetention());
+        }
+
+        @Bean
+        @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
+        @ConditionalOnClass(name = "org.springframework.web.filter.OncePerRequestFilter")
+        FilterRegistrationBean<EmbeddedUiFilter> serviceflowEmbeddedUi(ServiceflowProperties props, EventStore store) {
+            String key = props.getEmbedded().getReadKey();
+            String base = props.getEmbedded().normalizedPath();
+            FilterRegistrationBean<EmbeddedUiFilter> registration = new FilterRegistrationBean<>(
+                    new EmbeddedUiFilter(base, key == null ? "" : key, store));
+            if (key == null || key.isBlank()) {
+                log.error("serviceflow: serviceflow.embedded.read-key is not set, so {} stays closed (events are still recorded)", base);
+                registration.setEnabled(false);
+            }
+            registration.addUrlPatterns(base, base + "/*");
+            registration.setDispatcherTypes(EnumSet.of(DispatcherType.REQUEST));
+            // before the recording filter (so these requests are not recorded) and before Spring Security
+            registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 5);
+            return registration;
+        }
     }
 
     static String serviceName(ServiceflowProperties props, Environment env) {
@@ -59,7 +109,7 @@ public class ServiceflowAutoConfiguration {
     }
 
     @Configuration(proxyBeanMethods = false)
-    @ConditionalOnExpression("'${serviceflow.collector-url:}' != '' and ${serviceflow.enabled:true}")
+    @ConditionalOnExpression(ACTIVE)
     @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
     @ConditionalOnClass(name = "org.springframework.web.filter.OncePerRequestFilter")
     static class Inbound {
@@ -81,7 +131,7 @@ public class ServiceflowAutoConfiguration {
      * implemented with a proxy found by name at runtime: one jar works on Boot 3 and Boot 4.
      */
     @Configuration(proxyBeanMethods = false)
-    @ConditionalOnExpression("'${serviceflow.collector-url:}' != '' and ${serviceflow.enabled:true}")
+    @ConditionalOnExpression(ACTIVE)
     @ConditionalOnClass(name = "org.springframework.web.client.RestTemplate")
     static class Outbound {
 

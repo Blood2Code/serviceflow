@@ -46,8 +46,11 @@ function s(tag, attrs, ...kids) {
 const $ = (id) => document.getElementById(id);
 
 /* ---------- loading ---------- */
+// The collector serves this page at /, the embedded starter at <app>/serviceflow/; every call goes under the page's own folder.
+const BASE = location.pathname.replace(/[^/]*$/, '').replace(/\/$/, '');
+
 async function api(path) {
-  const res = await fetch(path, { headers: { 'X-Serviceflow-Read-Key': state.key } });
+  const res = await fetch(BASE + path, { headers: { 'X-Serviceflow-Read-Key': state.key } });
   if (res.status === 401) throw Object.assign(new Error('unauthorized'), { unauthorized: true });
   if (!res.ok) throw new Error(path + ' -> ' + res.status);
   return res.json();
@@ -380,11 +383,13 @@ async function connect() {
   // the long-lived key stays in a header; the socket URL carries a one-time ticket instead
   let ticket;
   try {
-    const res = await fetch('/api/live-ticket', { method: 'POST', headers: { 'X-Serviceflow-Read-Key': state.key } });
+    const res = await fetch(BASE + '/api/live-ticket', { method: 'POST', headers: { 'X-Serviceflow-Read-Key': state.key } });
     if (res.status === 401) return askKey();
-    ticket = (await res.json()).ticket;
+    const body = await res.json();
+    if (body.poll) return poll();          // embedded mode has no WebSocket: ask for new events every few seconds
+    ticket = body.ticket;
   } catch { setLive(false, 'collector unreachable'); return setTimeout(connect, 5000); }
-  const url = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws/live?ticket=' + encodeURIComponent(ticket);
+  const url = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + BASE + '/ws/live?ticket=' + encodeURIComponent(ticket);
   const socket = new WebSocket(url);
   state.socket = socket;
   let opened = false;
@@ -398,6 +403,23 @@ async function connect() {
       try { await loadEvents(); connect(); } catch (e) { if (e.unauthorized) askKey(); else connect(); }
     }, wait);
   };
+}
+
+async function poll() {
+  setLive(true, 'live (every 3 s)');
+  const tick = async () => {
+    try {
+      const fresh = (await api('/api/events?limit=200')).filter((e) => !state.events.has(e.eventId));
+      if (fresh.length) addEvents(fresh, true);
+      setLive(true, 'live (every 3 s)');
+    } catch (e) {
+      if (e.unauthorized) return askKey();
+      setLive(false, 'offline');
+    }
+    state.pollTimer = setTimeout(tick, 3000);
+  };
+  clearTimeout(state.pollTimer);
+  state.pollTimer = setTimeout(tick, 3000);
 }
 
 /* ---------- key gate ---------- */

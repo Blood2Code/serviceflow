@@ -26,13 +26,28 @@ dependencies {
 
     // The host application brings its own web stack; the starter only hooks into what is there.
     compileOnly 'jakarta.servlet:jakarta.servlet-api'
+    // only used when serviceflow.embedded.storage is app or custom; the host application brings it with its DataSource
+    compileOnly 'org.springframework:spring-jdbc'
 
     annotationProcessor 'org.springframework.boot:spring-boot-configuration-processor'
 
     testImplementation 'org.springframework.boot:spring-boot-starter'
     testImplementation 'org.springframework.boot:spring-boot-starter-web'
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    testImplementation 'org.springframework:spring-jdbc'
+    testImplementation 'com.zaxxer:HikariCP'
+    testRuntimeOnly 'com.h2database:h2'
+    // drivers for the real-database tests (RealDatabasesTest); they are only on the test classpath
+    testRuntimeOnly 'org.xerial:sqlite-jdbc'
+    testRuntimeOnly 'org.postgresql:postgresql'
+    testRuntimeOnly 'com.mysql:mysql-connector-j'
+    testRuntimeOnly 'com.oracle.database.jdbc:ojdbc11'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+// the page is the collector's own UI: one copy of it, served by both
+processResources {
+    from(rootProject.file('src/main/resources/static')) { into 'serviceflow-ui' }
 }
 
 tasks.named('test') {

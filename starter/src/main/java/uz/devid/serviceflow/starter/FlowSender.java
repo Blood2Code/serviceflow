@@ -12,6 +12,7 @@ import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -31,6 +32,8 @@ public class FlowSender implements AutoCloseable {
     private final BlockingQueue<FlowEvent> queue;
     private final HttpClient client;
     private final ObjectMapper mapper = new ObjectMapper();
+    /** Embedded mode: batches go here instead of to a collector. */
+    private final Consumer<List<FlowEvent>> localSink;
     private final Thread worker;
     private final AtomicLong dropped = new AtomicLong();
     private final AtomicLong sent = new AtomicLong();
@@ -38,6 +41,11 @@ public class FlowSender implements AutoCloseable {
     private volatile long lastWarnAt;
 
     public FlowSender(ServiceflowProperties props, String service) {
+        this(props, service, null);
+    }
+
+    public FlowSender(ServiceflowProperties props, String service, Consumer<List<FlowEvent>> localSink) {
+        this.localSink = localSink;
         this.props = props;
         this.service = service;
         this.queue = new ArrayBlockingQueue<>(props.getQueueCapacity());
@@ -74,6 +82,16 @@ public class FlowSender implements AutoCloseable {
     }
 
     private void post(List<FlowEvent> batch) {
+        if (localSink != null) {
+            try {
+                localSink.accept(batch);
+                sent.addAndGet(batch.size());
+            } catch (RuntimeException e) {
+                dropped.addAndGet(batch.size());
+                warn("could not store " + batch.size() + " events (" + e.getClass().getSimpleName() + ": " + e.getMessage() + ")");
+            }
+            return;
+        }
         try {
             String json = mapper.writeValueAsString(Map.of("service", service, "events", batch));
             HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(props.getCollectorUrl()))

@@ -26,6 +26,7 @@
       <a href="#overview">What you will set up</a>
       <a href="#quickstart">Quickstart (10 min)</a>
       <b>Install</b>
+      <a href="#embedded">Without a collector</a>
       <a href="#collector">The collector</a>
       <a href="#https">HTTPS and reverse proxy</a>
       <a href="#connect">Connect a service</a>
@@ -82,7 +83,7 @@ docker compose up -d --build</code></pre>
 }
 
 dependencies {
-    implementation 'com.github.Blood2Code:serviceflow:v0.1.0'
+    implementation 'com.github.Blood2Code:serviceflow:v0.2.0'
 }</code></pre>
       <p>Maven:</p>
 <pre><code>&lt;repositories&gt;
@@ -95,7 +96,7 @@ dependencies {
 &lt;dependency&gt;
   &lt;groupId&gt;com.github.Blood2Code&lt;/groupId&gt;
   &lt;artifactId&gt;serviceflow&lt;/artifactId&gt;
-  &lt;version&gt;v0.1.0&lt;/version&gt;
+  &lt;version&gt;v0.2.0&lt;/version&gt;
 &lt;/dependency&gt;</code></pre>
       <p><b>Alternative: build the starter yourself</b> (useful offline or on a restricted network):</p>
 <pre><code>git clone https://github.com/Blood2Code/serviceflow.git
@@ -119,6 +120,26 @@ serviceflow.api-key=PASTE_INGEST_KEY_HERE</code></pre>
       <h3>Step 4. Look at the map</h3>
       <p>Send some traffic through your services (open your app, call an endpoint). Refresh the collector page: your services appear as nodes within a couple of seconds, and new requests show up live. Click a service to see what it received and sent; click a request to see headers and bodies; press <b>Open trace</b> to follow one request across all services.</p>
       <p>Did something not appear? Go to <a href="#troubleshooting">Troubleshooting</a>.</p>
+
+      <h2 id="embedded">No collector: show the map inside your service</h2>
+      <p>For one service (or a quick look) you can skip the collector. The starter then records into a store of its own and serves the map at <code>/serviceflow/</code> on the service’s own port. It sees that service’s incoming and outgoing calls, not other services’ traffic.</p>
+<pre><code>serviceflow.embedded.enabled=true
+serviceflow.embedded.read-key=A_LONG_RANDOM_KEY
+serviceflow.embedded.storage=memory</code></pre>
+      <p>Open <code>http://HOST:PORT/serviceflow/</code> and enter the read key. The key is required: without it the page stays closed. The page works even when the service has its own login (Spring Security), because it checks the key itself.</p>
+      <table>
+        <tr><th><code>serviceflow.embedded.storage</code></th><th>Where events are kept</th></tr>
+        <tr><td><code>memory</code> (default)</td><td>The last 5000 events in memory, lost on restart. Nothing to set up.</td></tr>
+        <tr><td><code>app</code></td><td>The service’s own database (its <code>DataSource</code>). The starter creates one table, <code>sf_events</code>, and touches nothing else.</td></tr>
+        <tr><td><code>custom</code></td><td>A database of its own, set with <code>serviceflow.embedded.datasource.url</code>, <code>.username</code>, <code>.password</code> (and <code>.driver-class-name</code> if needed).</td></tr>
+      </table>
+      <p>Databases: <b>PostgreSQL, MySQL/MariaDB, Oracle, SQLite</b> (and H2). PostgreSQL, MySQL and SQLite are tested on real servers; Oracle is written for and checked against H2’s Oracle mode only, so try it on a test schema first and report anything odd. The database driver must be in your project, as it already is for <code>app</code>.</p>
+      <ul>
+        <li><code>serviceflow.embedded.retention</code>: events older than this are deleted (default <code>3d</code>).</li>
+        <li><code>serviceflow.embedded.create-schema=false</code>: the application may not create tables. Then create <code>sf_events</code> yourself; the log prints the exact statement for your database when the table is missing.</li>
+        <li><code>serviceflow.embedded.path</code>: another address for the page (default <code>/serviceflow</code>).</li>
+      </ul>
+      <p class="cause"><b>Security:</b> with <code>app</code> or <code>custom</code> storage, request and response bodies are written to a database, masked by the same rules as everywhere else. In a bank or any system with personal data, set <code>serviceflow.capture-bodies=false</code> unless you need them, keep the retention short, and treat the read key like a password.</p>
 
       <h2 id="collector">The collector</h2>
       <p>The quickstart already installed it. This section covers what runs and what to know in production.</p>

@@ -61,6 +61,17 @@ public class EmbeddedProperties {
     public void setCreateSchema(boolean createSchema) { this.createSchema = createSchema; }
     public Datasource getDatasource() { return datasource; }
 
+    /** A key that is missing, short, repetitive or an obvious placeholder; the page stays closed with one. */
+    public static boolean weakKey(String key) {
+        if (key == null || key.length() < 16) return true;
+        if (key.chars().distinct().count() < 8) return true;
+        String lower = key.toLowerCase(java.util.Locale.ROOT);
+        for (String word : new String[] {"changeme", "change-me", "password", "placeholder", "your-key", "yourkey", "paste", "example", "123456789"}) {
+            if (lower.contains(word)) return true;
+        }
+        return false;
+    }
+
     /** The path with a leading slash and no trailing one: "/serviceflow". */
     public String normalizedPath() {
         String p = path == null ? "" : path.trim();

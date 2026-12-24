@@ -9,30 +9,45 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
  * Serves the map and its small JSON API under {@code <app>/serviceflow/}. It runs before Spring Security, so the
  * application's own login does not get in the way, and for the same reason it does its own check: every API call
- * needs the read key, compared in constant time, and wrong keys get 429 after too many tries, and the right key is never blocked.
+ * needs the read key, compared in constant time, and wrong keys are limited per client address.
  */
 public class EmbeddedUiFilter extends OncePerRequestFilter {
 
     private static final Map<String, String> TYPES = Map.of(
             "index.html", "text/html;charset=UTF-8", "app.js", "text/javascript;charset=UTF-8", "style.css", "text/css;charset=UTF-8");
-    private static final int MAX_FAILURES_PER_MINUTE = 30;
+    /** Wrong keys one address may try per window; after that it gets 429 without its key being looked at. */
+    static final int MAX_FAILURES = 10;
+    /** Addresses remembered at once; beyond this new ones are simply not tracked, so memory stays bounded. */
+    private static final int MAX_TRACKED = 10_000;
 
     private final String base;
     private final byte[] readKey;
     private final EventStore store;
     private final ObjectMapper mapper = new ObjectMapper();
-    private final AtomicInteger failures = new AtomicInteger();
-    private volatile long failureWindowStart = System.currentTimeMillis();
+    private final Map<String, Failures> failures = new ConcurrentHashMap<>();
+    private final long windowMs;
+
+    private static final class Failures {
+        final AtomicInteger count = new AtomicInteger();
+        final long since = System.currentTimeMillis();
+    }
 
     public EmbeddedUiFilter(String base, String readKey, EventStore store) {
+        this(base, readKey, store, Duration.ofMinutes(1));
+    }
+
+    EmbeddedUiFilter(String base, String readKey, EventStore store, Duration window) {
+        this.windowMs = window.toMillis();
         this.base = base;
         this.readKey = readKey.getBytes(StandardCharsets.UTF_8);
         this.store = store;
@@ -80,16 +95,28 @@ public class EmbeddedUiFilter extends OncePerRequestFilter {
     }
 
     private boolean authorized(HttpServletRequest req, HttpServletResponse res) throws IOException {
-        // the right key is always accepted, so wrong guesses from someone else can never lock the real user out
+        // Limits are per client address, taken from the connection (Tomcat applies the application's own trusted-proxy
+        // settings to it; a forwarding header is never read here). So one address that keeps guessing is shut out,
+        // and everyone else is not. Behind a proxy that is not configured as trusted, all clients share its address.
+        String client = req.getRemoteAddr();
+        long now = System.currentTimeMillis();
+        Failures f = failures.get(client);
+        if (f != null && now - f.since > windowMs) {
+            failures.remove(client, f);
+            f = null;
+        }
+        if (f != null && f.count.get() >= MAX_FAILURES) {
+            res.sendError(429);
+            return false;
+        }
         String given = req.getHeader("X-Serviceflow-Read-Key");
         if (given != null && MessageDigest.isEqual(readKey, given.getBytes(StandardCharsets.UTF_8))) return true;
-        long now = System.currentTimeMillis();
-        if (now - failureWindowStart > 60_000) {
-            failureWindowStart = now;
-            failures.set(0);
+        if (f == null) {
+            if (failures.size() >= MAX_TRACKED) failures.values().removeIf(old -> now - old.since > windowMs);
+            if (failures.size() < MAX_TRACKED) f = failures.computeIfAbsent(client, k -> new Failures());
         }
-        // past the limit a wrong key is told to slow down instead of being told "wrong"; the key is long enough that guessing is hopeless
-        res.sendError(failures.incrementAndGet() > MAX_FAILURES_PER_MINUTE ? 429 : HttpServletResponse.SC_UNAUTHORIZED);
+        if (f != null) f.count.incrementAndGet();
+        res.sendError(HttpServletResponse.SC_UNAUTHORIZED);
         return false;
     }
 

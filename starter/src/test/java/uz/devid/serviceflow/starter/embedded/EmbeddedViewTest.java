@@ -75,14 +75,6 @@ class EmbeddedViewTest {
     }
 
     @Test
-    @org.springframework.test.annotation.DirtiesContext(methodMode = org.springframework.test.annotation.DirtiesContext.MethodMode.AFTER_METHOD)
-    void wrongGuessesNeverLockTheRealKeyOut() {
-        for (int i = 0; i < 80; i++) get("/serviceflow/api/events", "guess-" + i);
-        assertThat(get("/serviceflow/api/events", "wrong").getStatusCode().value()).isEqualTo(429);
-        assertThat(get("/serviceflow/api/events", "secret-read-key-0123").getStatusCode()).isEqualTo(HttpStatus.OK);
-    }
-
-    @Test
     void theViewDoesNotRecordItself() throws Exception {
         get("/serviceflow/api/events", "secret-read-key-0123");
         Thread.sleep(600);

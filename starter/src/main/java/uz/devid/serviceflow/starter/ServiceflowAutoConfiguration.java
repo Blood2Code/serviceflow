@@ -20,6 +20,7 @@ import org.springframework.core.Ordered;
 import org.springframework.core.env.Environment;
 import org.springframework.util.ClassUtils;
 import org.springframework.web.client.RestClient;
+import uz.devid.serviceflow.starter.embedded.EmbeddedProperties;
 import uz.devid.serviceflow.starter.embedded.EmbeddedUiFilter;
 import uz.devid.serviceflow.starter.embedded.EventStore;
 import uz.devid.serviceflow.starter.embedded.Retention;
@@ -90,8 +91,8 @@ public class ServiceflowAutoConfiguration {
             String base = props.getEmbedded().normalizedPath();
             FilterRegistrationBean<EmbeddedUiFilter> registration = new FilterRegistrationBean<>(
                     new EmbeddedUiFilter(base, key == null ? "" : key, store));
-            if (key == null || key.length() < 16) {
-                log.error("serviceflow: serviceflow.embedded.read-key must be set and at least 16 characters, so {} stays closed (events are still recorded)", base);
+            if (EmbeddedProperties.weakKey(key)) {
+                log.error("serviceflow: serviceflow.embedded.read-key must be set, at least 16 characters and not a placeholder, so {} stays closed (events are still recorded)", base);
                 registration.setEnabled(false);
             }
             registration.addUrlPatterns(base, base + "/*");

@@ -16,6 +16,7 @@ public class EmbeddedProperties {
 
     /** Off by default: turning it on publishes a page and an API that show recorded traffic. */
     private boolean enabled = false;
+    /** Where recorded events are kept: memory, app (this application's database) or custom (a separate one). */
     private Storage storage = Storage.MEMORY;
     /** Where the page lives, relative to the application's context path. */
     private String path = "/serviceflow";
@@ -27,12 +28,18 @@ public class EmbeddedProperties {
     private int maxEvents = 5000;
     /** Create the {@code sf_events} table when it is missing. Turn off when the database user may not run DDL. */
     private boolean createSchema = true;
+    @org.springframework.boot.context.properties.NestedConfigurationProperty
     private final Datasource datasource = new Datasource();
 
+    /** Settings of the separate database used when storage is custom. */
     public static class Datasource {
+        /** JDBC URL, for example jdbc:postgresql://host:5432/serviceflow. */
         private String url;
+        /** Database user. */
         private String username;
+        /** Database password. Prefer an environment variable over writing it in the file. */
         private String password;
+        /** JDBC driver class; usually found from the URL, set it only if the driver is not detected. */
         private String driverClassName;
 
         public String getUrl() { return url; }

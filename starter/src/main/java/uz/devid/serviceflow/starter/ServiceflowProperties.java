@@ -75,6 +75,8 @@ public class ServiceflowProperties {
 
     private Duration sendTimeout = Duration.ofSeconds(2);
 
+    /** Show the map inside this application instead of sending to a collector. */
+    @org.springframework.boot.context.properties.NestedConfigurationProperty
     private final uz.devid.serviceflow.starter.embedded.EmbeddedProperties embedded = new uz.devid.serviceflow.starter.embedded.EmbeddedProperties();
 
     public uz.devid.serviceflow.starter.embedded.EmbeddedProperties getEmbedded() { return embedded; }

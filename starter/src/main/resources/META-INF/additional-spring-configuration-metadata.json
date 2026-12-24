@@ -1,0 +1,37 @@
+{
+  "properties": [
+    {
+      "name": "serviceflow.embedded.storage",
+      "type": "uz.devid.serviceflow.starter.embedded.EmbeddedProperties$Storage",
+      "defaultValue": "memory"
+    }
+  ],
+  "hints": [
+    {
+      "name": "serviceflow.embedded.storage",
+      "values": [
+        {
+          "value": "memory",
+          "description": "Last serviceflow.embedded.max-events events in memory; lost on restart; nothing to set up."
+        },
+        {
+          "value": "app",
+          "description": "This application's own DataSource. Creates one table, sf_events (PostgreSQL, MySQL/MariaDB, Oracle, SQLite, H2)."
+        },
+        {
+          "value": "custom",
+          "description": "A separate database from serviceflow.embedded.datasource.url, username and password."
+        }
+      ]
+    },
+    {
+      "name": "serviceflow.embedded.path",
+      "values": [
+        {
+          "value": "/serviceflow",
+          "description": "Default address of the page, relative to the context path."
+        }
+      ]
+    }
+  ]
+}

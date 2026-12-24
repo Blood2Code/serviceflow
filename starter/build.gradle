@@ -50,6 +50,11 @@ processResources {
     from(rootProject.file('src/main/resources/static')) { into 'serviceflow-ui' }
 }
 
+// let the metadata processor merge our hand-written hints (the dropdown values of serviceflow.embedded.storage)
+tasks.named('compileJava') {
+    options.compilerArgs << "-Aorg.springframework.boot.configurationprocessor.additionalMetadataLocations=${file('src/main/resources')}"
+}
+
 tasks.named('test') {
     useJUnitPlatform()
 }
